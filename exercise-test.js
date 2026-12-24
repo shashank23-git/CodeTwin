@@ -1,0 +1,15 @@
+const {run}=require('./worker')
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+async function test(){
+ const check=(text,name='second_largest')=>run({'student.py':text},process.argv[2]||'python',undefined,name)
+ const r=await check(fs.readFileSync('exercises/student.py','utf8'))
+ assert.ok(r.message.includes('expected 20, got 30')&&r.hint&&r.trace.length)
+ assert.ok((await check('def second_largest(a):\n v=sorted(set(a))\n return v[-2] if len(v)>1 else None')).passed)
+ assert.ok((await check('def two_sum(a,t):\n for i,x in enumerate(a):\n  for j,y in enumerate(a):\n   if i!=j and x+y==t:return j,i','two_sum')).passed)
+ assert.ok((await check('def two_sum(a,t):\n d={}\n for i,x in enumerate(a):\n  if t-x in d:return d[t-x],i\n  d[x]=i','two_sum')).passed)
+ assert.ok((await check('def second_largest(a')).message.includes('syntax'))
+ assert.ok((await check('def two_sum(a,t):return 0,0','two_sum')).hint)
+ console.log('Passed exercise checks: two strategies, duplicates, negative inputs, invalid pair, syntax, failing input and trace.')
+}
+test().catch(e=>{console.error(e);process.exitCode=1})

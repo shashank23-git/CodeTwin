@@ -1,0 +1,28 @@
+from pathlib import Path
+import json,zipfile
+from xml.etree import ElementTree
+root=Path(__file__).resolve().parent
+out=root.parent/"outputs"
+manifest="<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<PackageManifest Version=\"2.0.0\" xmlns=\"http://schemas.microsoft.com/developer/vsx-schema/2011\">\n  <Metadata>\n    <Identity Language=\"en-US\" Id=\"codetwin-local\" Version=\"0.4.0\" Publisher=\"team12\"/>\n    <DisplayName>CodeTwin Local</DisplayName>\n    <Description xml:space=\"preserve\">Record Python edits and preview test-verified recovery with optional Apply and Undo.</Description>\n    <Categories>Other</Categories>\n    <Properties>\n      <Property Id=\"Microsoft.VisualStudio.Code.Engine\" Value=\"^1.85.0\"/>\n      <Property Id=\"Microsoft.VisualStudio.Code.ExtensionKind\" Value=\"workspace\"/>\n      <Property Id=\"Microsoft.VisualStudio.Code.ExecutesCode\" Value=\"true\"/>\n    </Properties>\n  </Metadata>\n  <Installation><InstallationTarget Id=\"Microsoft.VisualStudio.Code\"/></Installation>\n  <Dependencies/>\n  <Assets>\n    <Asset Type=\"Microsoft.VisualStudio.Code.Manifest\" Path=\"extension/package.json\" Addressable=\"true\"/>\n  </Assets>\n</PackageManifest>"
+types="<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\n  <Default Extension=\"json\" ContentType=\"application/json\"/>\n  <Default Extension=\"js\" ContentType=\"application/javascript\"/>\n  <Default Extension=\"md\" ContentType=\"text/markdown\"/>\n  <Default Extension=\"py\" ContentType=\"text/plain\"/>\n  <Default Extension=\"vsixmanifest\" ContentType=\"text/xml\"/>\n</Types>"
+out.mkdir(parents=True, exist_ok=True)
+ElementTree.fromstring(manifest)
+ElementTree.fromstring(types)
+ship="package.json extension.js history.js engine.js core.js fixture.json example.js runner.py worker.js replay.py bridge.py exercise.py apply.js incidents.js scope_review.py".split()
+vsix=out/"CodeTwin-0.4.0.vsix"
+with zipfile.ZipFile(vsix,"w",zipfile.ZIP_DEFLATED) as z:
+    z.writestr("[Content_Types].xml",types)
+    z.writestr("extension.vsixmanifest",manifest)
+    for name in ship:
+        z.write(root/name,"extension/"+name)
+with zipfile.ZipFile(vsix) as z:
+    assert z.testzip() is None
+    assert json.loads(z.read("extension/package.json"))["version"]=="0.4.0"
+with zipfile.ZipFile(out/"CodeTwin-0.4.0.zip","w",zipfile.ZIP_DEFLATED) as z:
+    for name in ship+"apply-test.js incidents-test.js scope_test.py release-test.js history.ts extension.ts engine.ts compile.js smoke.js checks.js host-test.js editor-test.js exercise-test.js exercises/student.py package.py .vscode/launch.json".split():
+        z.write(root/name,"CodeTwin/"+name)
+    for path in (root/"demo").glob("*.py"):
+        z.write(path,"CodeTwin/demo/"+path.name)
+    z.write(vsix,vsix.name)
+print("Verified VSIX and created source bundle")
+

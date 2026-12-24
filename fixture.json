@@ -1,0 +1,5 @@
+{
+  "pricing.py": "def coupon_discount(coupon):\n    return 0\n\n\ndef delivery_fee(subtotal, member):\n    free = subtotal >= 500\n    return 0 if free else 40\n",
+  "checkout.py": "from pricing import coupon_discount, delivery_fee\n\n\ndef total(subtotal, coupon=False, member=False):\n    return subtotal + delivery_fee(subtotal, member) - coupon_discount(coupon)\n",
+  "test_checkout.py": "import unittest\nfrom checkout import total\n\n\nclass CheckoutTests(unittest.TestCase):\n    def test_boundary(self):\n        self.assertEqual(total(500), 500)\n\n    def test_coupon(self):\n        self.assertEqual(total(300, coupon=True), 290)\n\n    def test_member(self):\n        self.assertEqual(total(300, member=True), 300)\n"
+}

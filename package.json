@@ -1,0 +1,155 @@
+{
+  "name": "codetwin-local",
+  "displayName": "CodeTwin Local",
+  "description": "Record Python changes, review scope and recover verified edits in VS Code.",
+  "version": "0.4.0",
+  "publisher": "team12",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.js",
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "codetwin.start",
+        "title": "Start Session",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.example",
+        "title": "Try Checkout",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.toggle",
+        "title": "Pause or Resume",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.capture",
+        "title": "Capture Checkpoint",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.stop",
+        "title": "Stop Session",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.clear",
+        "title": "Clear Session",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.compare",
+        "title": "Compare Checkpoints",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.label",
+        "title": "Label a Change",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.summary",
+        "title": "Session Summary",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.preview",
+        "title": "Preview Recovery",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.menu",
+        "title": "Session Controls",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.history",
+        "title": "Saved Sessions",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.exercise",
+        "title": "Check Exercise",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.check",
+        "title": "Run Checkpoint Tests",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.incidents",
+        "title": "Review Recurring Errors",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.scope",
+        "title": "Review Change Scope",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.apply",
+        "title": "Apply Recovery",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.undo",
+        "title": "Undo Recovery",
+        "category": "CodeTwin"
+      },
+      {
+        "command": "codetwin.reject",
+        "title": "Reject Recovery",
+        "category": "CodeTwin"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "codetwin.timeline",
+          "name": "CodeTwin"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeTwin",
+      "properties": {
+        "codetwin.python": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Trusted Python 3.11+ executable. Defaults to python on PATH."
+        }
+      }
+    }
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "@types/vscode": "^1.85.0",
+    "@types/node": "^20.0.0"
+  },
+  "scripts": {
+    "build": "node compile.js",
+    "test": "node checks.js && node apply-test.js && node incidents-test.js && python -B -m unittest scope_test && node smoke.js && node editor-test.js && node exercise-test.js && node release-test.js"
+  }
+}
