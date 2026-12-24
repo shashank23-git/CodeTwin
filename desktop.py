@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
+import shlex
 import shutil
 import subprocess
 import sys
@@ -124,6 +125,8 @@ class Desktop:
         label(top, 'DESKTOP', 9, LIME, True).pack(side='left', padx=12)
         button(top, 'Open folder', self.choose, LIME).pack(side='right', padx=(8, 20))
         button(top, 'Try checkout', self.demo, RAIL, WHITE).pack(side='right')
+        self.tools['claude'] = button(top, 'Link Claude', self.claude, RAIL, WHITE)
+        self.tools['claude'].pack(side='right', padx=8)
         self.status = label(top, 'Ready', 10, WHITE, True)
         self.status.pack(side='right', padx=20)
         foot = box(window, '#e2eaf2')
@@ -196,7 +199,7 @@ class Desktop:
                   '3   Choose Preview recovery to test a correction in copies.\n\n'
                   'Or use Open folder to record your own project.\n'
                   'Select the Python modules and test_*.py files you trust.\n'
-                  'Keep your usual editor open and save changes there.')
+                  'Save in your usual editor, or use Link Claude during recording.')
         self.timer = window.after(700, self.poll)
 
     def show(self, title, text, preview=False):
@@ -220,10 +223,12 @@ class Desktop:
             apply=self.showing_preview and s.get('canApply'),reject=self.showing_preview,
             undo=s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
             scope=active and len(s['events'])>1,label=recording,exercise=active,
-            incidents=bool(s.get('root')))
+            incidents=bool(s.get('root')),claude=recording)
         for key, control in self.tools.items():
             control.configure(state='normal' if not self.busy and allowed[key] else 'disabled')
         self.tools['pause'].configure(text='Resume' if paused else 'Pause')
+        self.tools['claude'].configure(text='Claude link' if s.get('claudeLinked') else 'Link Claude',
+                                       fg=LIME if s.get('claudeLinked') else WHITE)
         self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise') else 'disabled')
 
     def request(self, op, fn=None, **data):
@@ -268,10 +273,12 @@ class Desktop:
         demo = s.get('example')
         self.title.configure(text='Checkout example' if demo else Path(s['root']).name)
         self.status.configure(text='Example   /   Read-only' if demo else s['state'].capitalize())
+        if s.get('claudeLinked'):
+            self.status.configure(text='Recording   /   Claude hooks ready')
         self.subtitle.configure(text='   /   '.join(s['files']))
         self.side_info.configure(text=f"{len(s['events'])} checkpoints   ·   {len(s['runs'])} test runs")
         if s.get('error'):
-            self.note.configure(text='Paused   /   '+s['error'])
+            self.note.configure(text=s['state'].capitalize()+'   /   '+s['error'])
         elif s.get('interrupted'):
             self.note.configure(text='Recovered through the last complete checkpoint.')
         else:
@@ -297,7 +304,17 @@ class Desktop:
         self.enable()
         def result(r):
             if not self.busy and self.current['events'] and self.point()==e:
-                self.show(f"#{e['id']}   /   {e['reason']}",r['diff'])
+                heading = f"#{e['id']}   /   {e['reason']}"
+                details = r['diff']
+                if e.get('claude'):
+                    review = e['claude']
+                    lines = review.get('lines', [])
+                    heading += '   /   Claude '+review['tool']
+                    flagged = any('Outside scope' in row for row in lines)
+                    if flagged:
+                        heading += '   /   Outside scope'
+                    details = '\n'.join(lines)+'\n\n'+details
+                self.show(heading,details)
         self.client.send('compare',result,point=e['id'])
 
     def dismiss(self):
@@ -374,6 +391,65 @@ class Desktop:
         row.pack(fill='x',pady=(8,0))
         button(row,'Open read-only',pick).pack(side='left')
         button(row,'Delete recording',lambda:pick(True)).pack(side='right')
+
+    def claude(self):
+        if self.current.get('claudeLinked'):
+            self.claude_info(self.current)
+            return
+        w = self.dialog('Link Claude Code')
+        label(w,'Attribute Claude edits in this recording',13,INK,True).pack(fill='x')
+        label(w,'CodeTwin matches successful Edit and Write calls to saved changes in\n'
+                'the selected files. Unmatched saves stay Unknown. Prompts and chat\n'
+                'transcripts are excluded. Pause or Stop removes this temporary link.',
+                10,MUTED,justify='left').pack(fill='x',pady=12)
+        label(w,'Allowed file or function (optional)',10,INK,True).pack(fill='x')
+        field = ttk.Combobox(w,values=self.current['files'],width=50)
+        field.pack(fill='x',pady=(6,0))
+        label(w,'Example   pricing.py:coupon_discount',9,MUTED).pack(fill='x',pady=(4,14))
+        row = box(w)
+        row.pack(fill='x')
+        def create():
+            scope = field.get().strip()
+            w.destroy()
+            self.request('claudeConnect',self.claude_info,approved=True,scope=scope)
+        button(row,'Create session link',create,TEAL,WHITE).pack(side='left')
+        button(row,'Cancel',w.destroy).pack(side='right')
+
+    def claude_info(self, state):
+        self.update(state)
+        w = self.dialog('Claude Code session')
+        location = state['settings']
+        if sys.platform=='win32':
+            shell = 'PowerShell'
+            setting = "'" + location.replace("'", "''") + "'"
+        else:
+            shell = 'your terminal'
+            setting = shlex.quote(location)
+        command = 'claude --settings '+setting
+        label(w,'Start a new Claude Code session',13,INK,True).pack(fill='x')
+        label(w,'Use '+shell+' in this project folder',10,MUTED).pack(fill='x',pady=(12,3))
+        label(w,state['root'],10,INK,True,wraplength=490,justify='left').pack(fill='x')
+        if not shutil.which('claude'):
+            label(w,'Claude Code was not found on PATH. The command requires Claude Code.',
+                  9,'#9c4d0d',wraplength=490,justify='left').pack(fill='x',pady=(10,0))
+        label(w,command,10,TEAL,wraplength=490,justify='left').pack(fill='x',pady=14)
+        label(w,'Scope   /   '+(state.get('claudeScope') or 'Unspecified'),10,INK,True).pack(fill='x')
+        label(w,'Keep CodeTwin open. Only this launch uses these hooks.\n'
+                'Reconnect after pausing or to change scope. Existing Claude sessions\n'
+                'and your project settings are unchanged.',10,MUTED,justify='left').pack(fill='x',pady=12)
+        row = box(w)
+        row.pack(fill='x')
+        def copy():
+            self.win.clipboard_clear()
+            self.win.clipboard_append(command)
+            copy_button.configure(text='Copied')
+        def disconnect():
+            w.destroy()
+            self.request('claudeDisconnect')
+        copy_button = button(row,'Copy command',copy,TEAL,WHITE)
+        copy_button.pack(side='left')
+        button(row,'Disconnect',disconnect).pack(side='left',padx=8)
+        button(row,'Close',w.destroy).pack(side='right')
 
     def toggle(self):
         if self.current['state']=='recording':

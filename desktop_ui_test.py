@@ -1,6 +1,8 @@
 """Exercise a fresh extraction using the real Tk window, worker and test suite."""
 import importlib.util
+import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
@@ -64,11 +66,49 @@ def check():
             f.write_bytes(original.replace(b'>= 500', b'> 500'))
             wait(lambda: ui.events.size()==2 and '-     free' in ui.body.get('1.0','end'))
             assert 'Unknown' in ui.events.get(0)
+
+            # Use the actual dialogs and launch the exact command shipped in the ZIP.
+            # The Claude tool payload below is a fixture. No account is required.
+            def find(parent, target):
+                for widget in parent.winfo_children():
+                    if target(widget):
+                        return widget
+                    found = find(widget, target)
+                    if found is not None:
+                        return found
+
+            def button_named(name):
+                return find(win, lambda widget: isinstance(widget, desktop.tk.Button)
+                            and widget['text'] == name)
+
+            assert ui.tools['claude']['state']=='normal'
+            ui.tools['claude'].invoke()
+            field = find(win, lambda widget: isinstance(widget,desktop.ttk.Combobox))
+            field.set('pricing.py:coupon_discount')
+            button_named('Create session link').invoke()
+            wait(lambda: ui.current.get('claudeLinked') and button_named('Copy command'))
+            settings = Path(ui.current['settings'])
+            assert settings.is_file()
+            button_named('Close').invoke()
+            hooks = json.loads(settings.read_bytes())['hooks']
+            for phase in ('PreToolUse','PostToolUse'):
+                if phase=='PostToolUse':
+                    f.write_bytes(original)
+                handler = hooks[phase][0]['hooks'][0]
+                payload = dict(hook_event_name=phase, session_id='demo', tool_use_id='call-1',
+                               tool_name='Write', tool_input=dict(file_path=str(f),
+                                                                  content=original.decode()))
+                subprocess.run([handler['command'],*handler['args']],cwd=root,
+                               input=json.dumps(payload).encode(),check=True,timeout=10)
+            wait(lambda: 'Outside scope' in ui.heading['text'])
+            assert 'AI · Claude' in ui.events.get(0)
+            assert 'delivery_fee' in ui.body.get('1.0','end')
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
+            assert not settings.exists() and not ui.current['claudeLinked']
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
-            print('Packaged desktop UI passed: window, checkout, preview, decline, dismiss, real save, pause and stop.')
+            print('Packaged UI passed: checkout, preview, real save, Claude link, Write attribution, scope, pause and stop.')
         finally:
             ui.shutdown()
 

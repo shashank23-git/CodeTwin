@@ -13,11 +13,50 @@ const { run } = require('./worker')
 const engine = require('./engine')
 const core = require('./core')
 const { summarize } = require('./incidents')
+const { connect } = require('./claude-channel')
+const { Evidence } = require('./claude-evidence')
 const python = process.env.CODETWIN_PYTHON || (process.platform==='win32'?'python':'python3')
 const base = path.resolve(process.env.CODETWIN_DESKTOP_DATA || path.join(os.homedir(),'.codetwin','desktop'))
 const need = (test, message) => { if (!test) throw Error(message) }
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b)
 let recorder, session, root, pending, undo, storage, job, writing=false, fault=''
+let link, connecting=false, closed=false
+function disconnect(){
+  const old=link
+  link=undefined
+  if(old){
+    old.evidence.clear()
+    old.channel.close()
+  }
+}
+function scopeReport(prev,current,scope,timeout=15000){
+  return JSON.parse(execFileSync(python,['-I','-B',path.join(__dirname,'scope_review.py')],{
+    input:JSON.stringify({before:prev.files,after:current.files,scope}),encoding:'utf8',timeout,windowsHide:true}))
+}
+function receive(owner,event){
+  if(!link||link.evidence!==owner||writing||session.state!=='recording')return
+  try{
+    if(!owner.accept(event))return
+    const points=session.events
+    const point=points.findLast(p=>p.claude?.id===event.id)
+    if(!point)return
+    pending=undefined
+    try{
+      const {lines}=scopeReport(points[point.id-1],point,link.scope,2200)
+      point.claude.lines=lines.slice(0,60).map(line=>line.slice(0,400))
+      if(lines.length>60)point.claude.lines.push('More results available under Scope.')
+    }catch{
+      point.claude.lines=['Automatic review unavailable. Use Scope to retry.']
+    }
+    point.claude.scope=link.scope
+    recorder.save()
+  }catch(e){
+    fault='Claude link stopped. '+e.message
+    disconnect()
+  }finally{
+    if(session.state!=='recording')disconnect()
+  }
+}
 function project(folder) {
   const real=fs.realpathSync(folder)
   need(fs.statSync(real).isDirectory(),'Select a project directory.')
@@ -30,8 +69,9 @@ function state(){
   if(!session)return {state:'idle',events:[]}
   const s=session
   return {start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
+    claudeLinked:!!link,claudeScope:link?.scope,settings:link?.channel.settings,
     files:Object.keys(s.events[0].files),error:fault||recorder?.error||'',
-    events:s.events.map(({id,segment,origin,at,reason,changed})=>({id,segment,origin,at,reason,changed})),
+    events:s.events.map(({id,segment,origin,at,reason,changed,claude})=>({id,segment,origin,at,reason,changed,claude})),
     canApply:!!pending&&pending.last===s.events.at(-1)&&s.state==='recording',
     canUndo:!!undo&&s.state==='recording',runs:s.runs||[]}
 }
@@ -49,7 +89,7 @@ function poll(){
     pending=undefined
     fault=e.message
     core.pause(session)
-  }
+  }finally{if(session.state!=='recording')disconnect()}
 }
 function diff(a,b){
   const lines=[]
@@ -85,7 +125,7 @@ async function handle(q){
     job?.cancel()
     return {}
   }
-  need(!job,'A check is running.')
+  need(!job&&!connecting,'A check or connection is in progress.')
   if(q.op==='list'){
     const {real,history}=project(q.root)
     return {files:listFiles(real),sessions:history.list(),root:real}
@@ -121,12 +161,35 @@ async function handle(q){
   }
   need(session,'Select a project first.')
   const s=session
+  if(q.op==='claudeDisconnect'){
+    disconnect()
+    return state()
+  }
+  if(q.op==='claudeConnect'){
+    need(q.approved===true,'Approve the temporary Claude Code connection first.')
+    need(recorder&&s.state==='recording'&&!link,'Start a recording or disconnect the previous link first.')
+    const scope=(q.scope||'').trim()
+    const names=Object.keys(s.events[0].files)
+    need(!scope||(/^[a-zA-Z_]\w*\.py(?::[a-zA-Z_]\w*)?$/.test(scope)&&names.includes(scope.split(':')[0])),
+      'Choose a tracked file, file.py:function, or leave the scope blank.')
+    const evidence=new Evidence(recorder)
+    connecting=true
+    try{
+      const channel=await connect(storage,root,names,event=>receive(evidence,event))
+      if(closed||s.state!=='recording'){channel.close();throw Error('Recording stopped.')}
+      link={evidence,channel,scope}
+      fault=''
+      return state()
+    }finally{connecting=false}
+  }
   if(['pause','resume','stop','checkpoint'].includes(q.op)){
     need(recorder&&s.state!=='stopped','This session is read-only.')
     if(q.op==='resume')need(s.state==='paused','Pause the recording first.')
     if(q.op==='checkpoint')need(s.state==='recording','Resume first.')
     pending=undefined;fault=''
-    recorder[q.op==='checkpoint'?'manual':q.op]()
+    if(q.op!=='checkpoint')disconnect()
+    try{recorder[q.op==='checkpoint'?'manual':q.op]()}
+    finally{if(s.state!=='recording')disconnect()}
     return state()
   }
   const last=s.events.at(-1), selected=s.events[q.point??last.id]
@@ -135,6 +198,7 @@ async function handle(q){
     need(recorder&&s.state==='recording'&&selected.changed.length,'Choose a recorded edit.')
     need(['Human','AI','Unknown'].includes(q.origin),'Invalid origin.')
     selected.origin=q.origin==='Unknown'?q.origin:q.origin+' (manual)'
+    selected.manualLabel=true
     recorder.save()
     return state()
   }
@@ -146,8 +210,7 @@ async function handle(q){
       return {diff:diff(prev.files,selected.files)}
     }
     need(match,'Select a change in the same recording segment.')
-    return JSON.parse(execFileSync(python,['-I','-B',path.join(__dirname,'scope_review.py')],{
-      input:JSON.stringify({before:prev.files,after:selected.files,scope:q.scope||''}),encoding:'utf8',timeout:15000,windowsHide:true}))
+    return scopeReport(prev,selected,q.scope||'')
   }
   need(q.approved===true,'Explicit approval required for this operation.')
   if(q.op==='incidents'){
@@ -159,6 +222,7 @@ async function handle(q){
   if(q.op==='undo'){
     need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
     fresh(last)
+    link?.evidence.clear()
     undo.undo()
     undo=pending=undefined
     core.capture(s,recorder.read(),'Undo recovery',Date.now(),true)
@@ -198,6 +262,7 @@ async function handle(q){
       const proposal=pending
       pending=undefined
       const tx=prepare(root,last.files,proposal.files,storage)
+      link?.evidence.clear()
       writing=true
       let outcome
       await tx.apply(async()=>{
@@ -223,6 +288,8 @@ input.on('line',async line=>{
   }catch(e){process.stdout.write(JSON.stringify({id:q?.id,ok:false,error:e.message})+'\n')}
 })
 input.on('close',()=>{
+  closed=true
+  disconnect()
   clearInterval(timer)
   if(!writing)job?.cancel()
   if(recorder&&!writing&&session.state!=='stopped')try{recorder.stop()}catch{}
