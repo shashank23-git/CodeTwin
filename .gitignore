@@ -1,0 +1,42 @@
+# Local credentials
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+
+# Dependencies and caches
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.tsbuildinfo
+
+# Private history and recovery files
+.codetwin/
+sessions/
+restore/
+*.pending
+*.sqlite*
+*.db
+
+# Local editor and test output
+.vscode/*
+!.vscode/launch.json
+.vscode-test/
+host-result.json
+coverage/
+.coverage
+*.log
+outputs/
+*.vsix
+!releases/*.vsix
