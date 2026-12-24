@@ -1,0 +1,38 @@
+# CodeTwin for Claude Code
+
+[Download the skill](../releases/CodeTwin-Claude-Skill.zip) · [Command instructions](SKILL.md) · [Desktop hooks](desktop-hooks/)
+
+Use `/codetwin` to save checkpoints, spot changes outside a request, and preview a fix for a failing Python test.
+
+## Try it
+
+1. Install Node.js 18+ and Python 3.11+. Download the ZIP above and extract its entire `codetwin` folder into your project's `.claude/skills/` directory. The ZIP includes the shared runtime.
+2. Start Claude Code in the project and run `/codetwin demo`. The demo uses a bundled checkout example.
+3. For your own project, select Python files in the project root. Include the tests you want to run.
+
+| When | Example command |
+| --- | --- |
+| Before editing | `/codetwin start pricing.py checkout.py test_checkout.py` |
+| After changing the coupon logic | `/codetwin review pricing.py:coupon_discount` |
+| To save that change | `/codetwin checkpoint` |
+| To inspect previous checkpoints | `/codetwin status` |
+| If a later change breaks a test | `/codetwin recover` |
+| To forget this project's saved history | `/codetwin forget` |
+
+The skill saves selected source files under `~/.codetwin/cli`. Recovery asks permission to run your tests in temporary copies and shows a preview. Your source files stay unchanged.
+
+## Automatic tracking
+
+For automatic attribution of Claude's Edit and Write calls, use [CodeTwin Desktop](../releases/CodeTwin-Desktop.zip). Start recording, choose **Link Claude**, and run the copied command in the project folder. The desktop app uses [session hooks](desktop-hooks/) and keeps its own recording history.
+
+## Source and checks
+
+[codetwin.js](codetwin.js) implements the commands. The [project entry point](../.claude/skills/codetwin/) lets Claude Code discover the skill in this checkout. Keep both copies of `SKILL.md` in sync.
+
+Run these commands from the repository root. The first builds the [portable ZIP](pack_skill.py) and tests it outside the checkout.
+
+```sh
+python -B claude-skill/skill_checks.py
+node claude-skill/desktop-hooks/claude-evidence-test.js
+node claude-skill/desktop-hooks/claude-test.js
+```

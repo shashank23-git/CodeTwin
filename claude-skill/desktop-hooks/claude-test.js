@@ -8,11 +8,12 @@ const path = require('node:path')
 const readline = require('node:readline')
 const {spawn, spawnSync} = require('node:child_process')
 const {setTimeout: delay} = require('node:timers/promises')
-const fixture = require('./fixture.json')
+const fixture = require('../../fixture.json')
+const rootPath = path.resolve(__dirname, '../..')
 
 function desktop(storage) {
-  const child = spawn(process.execPath, [path.join(__dirname,'desktop-backend.js')], {
-    windowsHide:true, cwd:__dirname, env:{...process.env, CODETWIN_DESKTOP_DATA:storage,
+  const child = spawn(process.execPath, [path.join(rootPath,'desktop-backend.js')], {
+    windowsHide:true, cwd:rootPath, env:{...process.env, CODETWIN_DESKTOP_DATA:storage,
       CODETWIN_PYTHON:process.env.CODETWIN_PYTHON || (process.platform==='win32'?'python':'python3')}
   })
   const lines = readline.createInterface({input:child.stdout,crlfDelay:Infinity})

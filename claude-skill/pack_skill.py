@@ -3,8 +3,8 @@ from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
-ROOT = Path(__file__).resolve().parent
-SKILL = ROOT / ".claude" / "skills" / "codetwin"
+SKILL = Path(__file__).resolve().parent
+ROOT = SKILL.parent
 OUTPUT = ROOT / "releases" / "CodeTwin-Claude-Skill.zip"
 RUNTIME = (
     "core.js", "engine.js", "worker.js", "scope_review.py", "bridge.py",
@@ -22,7 +22,7 @@ def main():
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             # Avoid compression differences between system zlib versions.
-            archive.writestr(info, source.read_bytes(), compress_type=ZIP_STORED)
+            archive.writestr(info, source.read_bytes().replace(b"\r\n", b"\n"), compress_type=ZIP_STORED)
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_bytes(bundle.getvalue())

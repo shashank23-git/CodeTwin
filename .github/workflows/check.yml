@@ -24,12 +24,12 @@ jobs:
       - run: npm run build
       - run: npm test
       - name: Verify the portable Claude Code skill
-        run: python -B skill_checks.py
+        run: python -B claude-skill/skill_checks.py
       - name: Verify Claude tool event attribution and session cleanup
         run: |
-          node claude-evidence-test.js
+          node claude-skill/desktop-hooks/claude-evidence-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node claude-test.js
+          node claude-skill/desktop-hooks/claude-test.js
       - name: Test desktop capture and recovery
         run: |
           node desktop-recorder-test.js

@@ -9,6 +9,18 @@ from zipfile import ZipFile
 import pack_skill
 
 
+def test_checkout_skill():
+    entry = pack_skill.ROOT / '.claude' / 'skills' / 'codetwin'
+    instructions = (pack_skill.SKILL / 'SKILL.md').read_text(encoding='utf8')
+    assert (entry / 'SKILL.md').read_text(encoding='utf8') == instructions, (
+        'Keep the Claude discovery copy of SKILL.md in sync with claude-skill/SKILL.md.')
+    with TemporaryDirectory() as tmp:
+        for folder in (entry, pack_skill.SKILL):
+            result = subprocess.check_output(['node', str(folder / 'codetwin.js'), 'help'],
+                                             cwd=tmp, timeout=15)
+            assert 'checkpoint' in json.loads(result)['commands']
+
+
 def test_portable_skill():
     pack_skill.main()
     with TemporaryDirectory() as tmp:
@@ -62,4 +74,5 @@ def test_portable_skill():
 
 
 if __name__ == '__main__':
+    test_checkout_skill()
     test_portable_skill()

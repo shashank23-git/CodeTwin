@@ -5,7 +5,7 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const {randomBytes, timingSafeEqual} = require('node:crypto')
-const {safeName} = require('./core')
+const {safeName} = require('../../core')
 const {fileKey, mac, limit, sanitize} = require('./claude-hook')
 
 async function connect(storageDir, root, names, onEvent) {
