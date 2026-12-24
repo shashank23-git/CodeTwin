@@ -1,0 +1,507 @@
+"""CodeTwin Desktop. All project access happens in the local engine over stdio."""
+import json
+import os
+from pathlib import Path
+from queue import Empty, Queue
+import shutil
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox, simpledialog
+from datetime import datetime
+
+APP = Path(__file__).resolve().parent
+NAV, RAIL, BG, INK, MUTED = '#132338', '#213752', '#f1f5f9', '#142942', '#526881'
+TEAL, LIME, WHITE, LINE = '#086858', '#7bf0c4', '#ffffff', '#dbe5ed'
+FONT = 'Segoe UI' if sys.platform == 'win32' else 'Helvetica'
+MONO = 'Consolas' if sys.platform == 'win32' else 'Courier'
+
+
+def stamp(ms, date=False):
+    return datetime.fromtimestamp(ms / 1000).strftime('%d %b %Y   %H:%M:%S' if date else '%H:%M:%S')
+
+
+def box(parent, color=None, **kw):
+    return tk.Frame(parent, bg=color or parent['bg'], **kw)
+
+
+def label(parent, text, size=10, color=INK, bold=False, **kw):
+    return tk.Label(parent, text=text, bg=parent['bg'], fg=color, anchor='w', bd=0,
+                    font=(FONT, size, 'bold' if bold else 'normal'), **kw)
+
+
+def button(parent, text, fn, bg=WHITE, fg=INK, pad=11):
+    return tk.Button(parent, text=text, command=fn, fg=fg, bg=bg, relief='flat',
+                     activebackground='#b8e4dd', activeforeground=INK, disabledforeground='#8395aa',
+                     font=(FONT, 10, 'bold'), padx=pad, pady=7, cursor='hand2',
+                     highlightthickness=0, bd=0)
+
+
+class Client:
+    def __init__(self, window, error):
+        node = shutil.which('node')
+        if not node:
+            raise RuntimeError('Install Node.js 18 or later and restart CodeTwin.')
+        self.window, self.error = window, error
+        self.serial, self.pending, self.queue = 0, {}, Queue()
+        self.proc = subprocess.Popen([node, str(APP / 'desktop-backend.js')], cwd=APP,
+            env={**os.environ, 'CODETWIN_PYTHON': sys.executable}, text=True, encoding='utf8',
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=1,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        self.closed = False
+        threading.Thread(target=self.receive, daemon=True).start()
+        self.timer = window.after(50, self.dispatch)
+
+    def receive(self):
+        try:
+            for line in self.proc.stdout:
+                self.queue.put(json.loads(line))
+        finally:
+            self.queue.put(None)
+
+    def send(self, op, callback, **params):
+        if self.closed:
+            return
+        self.serial += 1
+        self.pending[self.serial] = callback
+        msg = dict(id=self.serial, op=op, **params)
+        try:
+            self.proc.stdin.write(json.dumps(msg) + '\n')
+            self.proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            self.queue.put(None)
+
+    def dispatch(self):
+        try:
+            while True:
+                r = self.queue.get_nowait()
+                if r is None:
+                    self.closed = True
+                    self.error('The local engine stopped. Reopen CodeTwin to load completed checkpoints.')
+                    break
+                cb = self.pending.pop(r['id'], None)
+                if not r['ok']:
+                    self.error(r['error'])
+                elif cb:
+                    cb(r['data'])
+        except Empty:
+            pass
+        finally:
+            if not self.closed:
+                self.timer = self.window.after(50, self.dispatch)
+
+    def close(self):
+        self.closed = True
+        self.window.after_cancel(self.timer)
+        self.proc.stdin.close()
+        try:
+            self.proc.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            # The worker finishes a pending verification before it exits.
+            pass
+
+
+class Desktop:
+    def __init__(self, window):
+        self.win = window
+        window.title('CodeTwin Desktop')
+        window.configure(bg=BG)
+        window.geometry('1110x700')
+        window.minsize(960, 620)
+        window.protocol('WM_DELETE_WINDOW', self.close)
+        self.current = {'state': 'idle', 'events': []}
+        self.busy, self.polling, self.showing_preview = '', False, False
+        self.client = Client(window, self.error)
+        self.tools = {}
+        top = box(window, NAV)
+        top.pack(fill='x')
+        mark = tk.Canvas(top, width=36, height=38, bg=NAV, highlightthickness=0)
+        mark.pack(side='left', padx=(20, 6), pady=11)
+        for pos, fill in [(4, WHITE), (13, LIME)]:
+            mark.create_line(pos+12, 5, pos, 5, pos, 30, pos+12, 30, fill=fill, width=3)
+        label(top, 'CodeTwin', 16, WHITE, True).pack(side='left')
+        label(top, 'DESKTOP', 9, LIME, True).pack(side='left', padx=12)
+        button(top, 'Open folder', self.choose, LIME).pack(side='right', padx=(8, 20))
+        button(top, 'Try checkout', self.demo, RAIL, WHITE).pack(side='right')
+        self.status = label(top, 'Ready', 10, WHITE, True)
+        self.status.pack(side='right', padx=20)
+        foot = box(window, '#e2eaf2')
+        foot.pack(side='bottom', fill='x')
+        self.note = label(foot, 'Local workspace   /   No recording in progress', 9, MUTED)
+        self.note.pack(fill='x', padx=20, pady=7)
+        side = box(window, '#e7eef5', width=263)
+        side.pack(side='left', fill='y')
+        side.pack_propagate(False)
+        label(side, 'CHECKPOINTS', 10, MUTED, True).pack(fill='x', padx=17, pady=(22, 12))
+        self.side_info = label(side, 'Only selected files are tracked.', 9, MUTED)
+        self.side_info.pack(side='bottom', fill='x', padx=16, pady=15)
+        self.events = tk.Listbox(side, bg=side['bg'], fg=INK, font=(FONT, 10),
+            selectbackground='#c0e9df', selectforeground=TEAL, exportselection=False,
+            activestyle='none', bd=0, highlightthickness=0)
+        self.events.pack(fill='both', expand=True, padx=10)
+        self.events.bind('<<ListboxSelect>>', self.select)
+        main = box(window)
+        main.pack(side='left', fill='both', expand=True, padx=22, pady=(18, 16))
+        header = box(main)
+        header.pack(fill='x')
+        self.title = label(header, 'Review a coding session', 18, INK, True)
+        controls = box(header)
+        controls.pack(side='right')
+        self.title.pack(side='left', fill='x', expand=True)
+        self.subtitle = label(main, 'Capture saved Python changes from any editor.', 10, MUTED)
+        self.subtitle.pack(fill='x', pady=(4, 16))
+
+        def tool(parent, key, text, fn, bg=WHITE, fg=INK):
+            self.tools[key] = button(parent, text, fn, bg, fg, 9)
+            self.tools[key].pack(side='left', padx=(0, 6))
+
+        tool(controls,'checkpoint','Capture',lambda: self.request('checkpoint'))
+        tool(controls,'pause','Pause',self.toggle)
+        tool(controls,'stop','Stop',lambda: self.request('stop'))
+        actions = box(main)
+        actions.pack(fill='x', pady=(0, 12))
+        tool(actions,'test','Run tests',lambda: self.run('test'))
+        tool(actions,'scope','Scope',self.scope)
+        tool(actions,'label','Label',self.label_change)
+        tool(actions,'exercise','Exercise',self.exercise)
+        tool(actions,'incidents','Incidents',self.incidents)
+        tool(actions,'preview','Preview recovery',lambda: self.run('preview'),TEAL,WHITE)
+        panel = box(main, WHITE, highlightbackground=LINE, highlightthickness=1)
+        panel.pack(fill='both', expand=True)
+        self.heading = label(panel, 'Get started', 12, INK, True)
+        self.heading.pack(fill='x', padx=17, pady=13)
+        box(panel, LINE, height=1).pack(fill='x')
+        bar = box(panel)
+        bar.pack(side='bottom', fill='x', padx=14, pady=12)
+        tool(bar,'apply','Apply and verify',lambda: self.run('apply'),TEAL,WHITE)
+        tool(bar,'reject','Dismiss',self.dismiss)
+        tool(bar,'undo','Undo recovery',lambda: self.run('undo'))
+        self.cancel = button(bar,'Cancel checks',lambda: self.client.send('cancel',None))
+        self.cancel.pack(side='right')
+        self.body = tk.Text(panel, wrap='word', bg=WHITE, fg=INK, font=(MONO, 11),
+            width=30, height=10, bd=0, highlightthickness=0, padx=17, pady=14,
+            spacing1=2, spacing3=3, state='disabled')
+        scroll = ttk.Scrollbar(panel, command=self.body.yview)
+        scroll.pack(side='right', fill='y')
+        self.body.configure(yscrollcommand=scroll.set)
+        self.body.pack(fill='both', expand=True)
+        for tag, fg, bg in [('add', '#07614b','#dff7ec'), ('del','#a02d3e','#ffedf0'),
+                            ('file','#365680','#eff4fd'), ('hint',TEAL,WHITE)]:
+            self.body.tag_configure(tag, foreground=fg, background=bg)
+        self.show('Start with the checkout example',
+                  'A shopper spends ₹500. The checkout charges ₹540.\n\n'
+                  '1   Choose Try checkout to open three recorded versions.\n'
+                  '2   Inspect the coupon and membership changes.\n'
+                  '3   Choose Preview recovery to test a correction in copies.\n\n'
+                  'Or use Open folder to record your own project.\n'
+                  'Select the Python modules and test_*.py files you trust.\n'
+                  'Keep your usual editor open and save changes there.')
+        self.timer = window.after(700, self.poll)
+
+    def show(self, title, text, preview=False):
+        self.showing_preview = preview
+        self.heading.configure(text=title)
+        self.body.configure(state='normal')
+        self.body.delete('1.0','end')
+        for line in text.split('\n'):
+            tag = {'+ ':'add','- ':'del','@@':'file','PA':'hint'}.get(line[:2],'')
+            self.body.insert('end',line+'\n',tag)
+        self.body.configure(state='disabled')
+        self.enable()
+
+    def enable(self):
+        s = self.current
+        recording = s['state']=='recording'
+        paused = s['state']=='paused'
+        active = bool(s['events']) and not paused
+        testable = active and any(n.startswith('test_') for n in s.get('files',[]))
+        allowed = dict(checkpoint=recording,pause=recording or paused,stop=recording or paused,
+            apply=self.showing_preview and s.get('canApply'),reject=self.showing_preview,
+            undo=s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
+            scope=active and len(s['events'])>1,label=recording,exercise=active,
+            incidents=bool(s.get('root')))
+        for key, control in self.tools.items():
+            control.configure(state='normal' if not self.busy and allowed[key] else 'disabled')
+        self.tools['pause'].configure(text='Resume' if paused else 'Pause')
+        self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise') else 'disabled')
+
+    def request(self, op, fn=None, **data):
+        if self.busy or self.client.closed:
+            return
+        self.busy = op
+        self.enable()
+        self.note.configure(text='Working locally   /   '+op.capitalize()+'…')
+        def done(value):
+            self.busy = ''
+            self.note.configure(text='Ready   /   Saved files only')
+            self.enable()
+            (fn or self.update)(value)
+        self.client.send(op,done,**data)
+
+    def error(self, message):
+        self.busy = ''
+        self.note.configure(text='Action stopped   /   '+message)
+        self.show('Action stopped',message)
+
+    def poll(self):
+        if not self.polling and not self.busy and not self.client.closed:
+            self.polling = True
+            def sync(s):
+                self.polling = False
+                if not self.busy and s!=self.current:
+                    self.update(s)
+            self.client.send('state',sync)
+        self.timer = self.win.after(700,self.poll)
+
+    def update(self, s):
+        previous = self.current
+        self.current = s
+        self.enable()
+        if not s['events']:
+            self.status.configure(text='Ready')
+            self.events.delete(0,'end')
+            self.title.configure(text='Open a project')
+            self.subtitle.configure(text='No recording selected.')
+            self.show('No recording selected','Use Open folder to start a session.')
+            return
+        demo = s.get('example')
+        self.title.configure(text='Checkout example' if demo else Path(s['root']).name)
+        self.status.configure(text='Example   /   Read-only' if demo else s['state'].capitalize())
+        self.subtitle.configure(text='   /   '.join(s['files']))
+        self.side_info.configure(text=f"{len(s['events'])} checkpoints   ·   {len(s['runs'])} test runs")
+        if s.get('error'):
+            self.note.configure(text='Paused   /   '+s['error'])
+        elif s.get('interrupted'):
+            self.note.configure(text='Recovered through the last complete checkpoint.')
+        else:
+            self.note.configure(text='Built-in example   /   No project files changed' if demo else s['root'])
+        if previous.get('start')!=s['start'] or previous['events']!=s['events']:
+            self.events.delete(0,'end')
+            for e in reversed(s['events']):
+                self.events.insert('end',f"  #{e['id']:02}    {stamp(e['at'])}    {e['origin']}")
+            self.events.selection_set(0)
+            self.select()
+        elif previous['state']!=s['state'] and self.showing_preview:
+            self.dismiss()
+
+    def point(self):
+        sel = self.events.curselection()
+        return self.current['events'][-1-(sel[0] if sel else 0)]
+
+    def select(self, event=None):
+        if self.busy or not self.current['events']:
+            return
+        e = self.point()
+        self.showing_preview = False
+        self.enable()
+        def result(r):
+            if not self.busy and self.current['events'] and self.point()==e:
+                self.show(f"#{e['id']}   /   {e['reason']}",r['diff'])
+        self.client.send('compare',result,point=e['id'])
+
+    def dismiss(self):
+        self.showing_preview = False
+        self.select()
+
+    def available(self):
+        if self.busy:
+            return False
+        if self.current['state'] in ('recording','paused'):
+            messagebox.showinfo('Recording active','Stop recording before switching projects.',parent=self.win)
+            return False
+        return True
+
+    def demo(self):
+        if self.available():
+            self.request('demo')
+
+    def choose(self):
+        if not self.available():
+            return
+        folder = filedialog.askdirectory(title='Choose a Python project',parent=self.win)
+        if folder:
+            self.request('list',self.choose_files,root=folder)
+
+    def dialog(self,title):
+        w = tk.Toplevel(self.win)
+        w.title(title)
+        w.configure(bg=BG,padx=18,pady=16)
+        w.transient(self.win)
+        w.grab_set()
+        w.bind('<Escape>',lambda e:w.destroy())
+        return w
+
+    def choose_files(self, data):
+        w = self.dialog('Open folder')
+        root = data['root']
+        label(w, Path(root).name, 15, INK, True).pack(fill='x')
+        label(w, 'Choose root-level Python files. Include test_*.py to run checks.',10,MUTED).pack(fill='x',pady=8)
+        items = tk.Listbox(w,selectmode='multiple',height=9,width=62,exportselection=False,
+                           relief='flat',bg=WHITE,fg=INK,font=(MONO,11),selectbackground=TEAL)
+        items.pack(fill='x')
+        for name in data['files']:
+            items.insert('end',name)
+        if not data['files']:
+            label(w,'No eligible files in this folder.',10,'#a02d3e').pack()
+        label(w,'Stores the selected source locally under ~/.codetwin/desktop.\n'
+                'Exclude secrets. Fast saves may merge into one checkpoint.\n'
+                'Limit per file 128 KiB, total 256 KiB. Recording stops at 120 checkpoints.',
+                9, MUTED, justify='left').pack(fill='x',pady=10)
+
+        def start():
+            names = [items.get(i) for i in items.curselection()]
+            if not names:
+                messagebox.showinfo('Select files','Select at least one Python file.',parent=w)
+                return
+            w.destroy()
+            self.request('start',root=root,names=names)
+        button(w,'Start recording',start,TEAL,WHITE).pack(fill='x')
+        if not data['sessions']:
+            return
+        label(w,'SAVED SESSIONS',9,MUTED,True).pack(fill='x',pady=(16,6))
+        past = ttk.Combobox(w,state='readonly',values=[stamp(s,True) for s in data['sessions']])
+        past.current(0)
+        past.pack(fill='x')
+        def pick(delete=False):
+            index = past.current()
+            if delete and not messagebox.askyesno('Delete recording?',
+                    'Remove this saved history? Project files and separate recovery backups will stay intact.',parent=w):
+                return
+            w.destroy()
+            self.request('delete' if delete else 'open',root=root,start=data['sessions'][index],approved=delete)
+        row = box(w)
+        row.pack(fill='x',pady=(8,0))
+        button(row,'Open read-only',pick).pack(side='left')
+        button(row,'Delete recording',lambda:pick(True)).pack(side='right')
+
+    def toggle(self):
+        if self.current['state']=='recording':
+            self.request('pause')
+        elif messagebox.askyesno('Resume recording?',
+                'Use current files as a fresh baseline? Recovery cannot cross the gap.',parent=self.win):
+            self.request('resume')
+
+    def scope(self):
+        e = self.point()
+        scope = simpledialog.askstring('Review scope',
+            'Allowed file or function, for example pricing.py:coupon_discount.\nLeave blank to list changes only.',
+            initialvalue='pricing.py:coupon_discount' if self.current.get('example') else '',parent=self.win)
+        if scope is not None:
+            self.request('scope',lambda r:self.show(f"Scope review   /   #{e['id']}",'\n'.join(r['lines'])),
+                         point=e['id'],scope=scope.strip())
+
+    def label_change(self):
+        e = self.point()
+        if not e['changed']:
+            self.error('Select a checkpoint that contains an edit.')
+            return
+        w = self.dialog('Label change')
+        label(w,f"Who made change #{e['id']}?",12,INK,True).pack(pady=10)
+        def choose(origin):
+            w.destroy()
+            self.request('label',point=e['id'],origin=origin)
+        for name in ('Human','AI','Unknown'):
+            button(w,name,lambda n=name:choose(n)).pack(fill='x',pady=3)
+
+    def incidents(self):
+        if not messagebox.askyesno('Review recurring errors?',
+                'Group recorded test failures across saved sessions for this folder?',parent=self.win):
+            return
+        def results(r):
+            lines = []
+            for g in r['groups']:
+                state = 'Resolved' if g['resolved'] else 'Open'
+                lines.append(f"@@ {state}   /   {g['test']}")
+                for attempt in g['attempts']:
+                    lines.append(f"   {stamp(attempt['start'],True)}   #{attempt['checkpoint']}")
+                if g['resolved']:
+                    lines.append(f"PASS   {stamp(g['resolved']['start'],True)}   #{g['resolved']['checkpoint']}")
+            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures. Use Run tests to collect results.')
+        self.request('incidents',results,approved=True)
+
+    def exercise(self):
+        w = self.dialog('Check an exercise')
+        label(w,'Choose a self-contained exercise file',11,INK,True).pack(fill='x',pady=8)
+        files = ttk.Combobox(w,values=self.current['files'],state='readonly',width=42)
+        files.pack(fill='x',pady=6)
+        files.current(0)
+        def check(task):
+            name = files.get()
+            w.destroy()
+            self.run('exercise',name=name,task=task)
+        for title,task in [('Two Sum   /   two_sum(nums, target)','two_sum'),
+                           ('Second largest   /   second_largest(nums)','second_largest')]:
+            button(w,title,lambda t=task:check(t)).pack(fill='x',pady=4)
+
+    def run(self, op, **extra):
+        s = self.current
+        explanation = {
+          'test':'Run tests on the latest recorded version.',
+          'exercise':'Execute the selected exercise from the latest recorded version.',
+          'preview':'Replay from the first checkpoint of the current segment and verify a repair in temporary copies.',
+          'apply':'Write the proposed change to disk and rerun tests. A restore point is saved before writing.',
+          'undo':'Restore the previous file on disk if it still matches the last repair.'}
+        message = explanation[op]+'\n\n'+', '.join(s['files'])
+        if op in ('apply','undo'):
+            message += '\n\nSave all editor buffers first. CodeTwin cannot see unsaved changes. Reload the editor after this operation.'
+        if op!='undo':
+            message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
+        if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):
+            return
+        self.request(op,lambda value:self.result(op,value),approved=True,**extra)
+
+    def result(self,op,r):
+        if op=='preview':
+            text = r['diff']+'\n\n' if r['diff'] else ''
+            text += '\n'.join(r['log'])
+            if r['verified']:
+                text += '\n\n'+'\n'.join('PASS ×2   '+test for test in r['tests'])
+                text += '\n\n'+('Review only. No files were changed.' if not r['canApply'] else
+                                     'Check the diff above before applying. Only saved files can be verified.')
+            self.current['canApply'] = r['canApply']
+            self.show(r['reason'],text,True)
+        elif op=='test':
+            tests = [f"{'UNKNOWN' if r['status']=='incomplete' else 'FAIL' if t in r['failed'] else 'PASS'}   {t}"
+                     for t in r['tests']]
+            self.show(f"Tests   /   #{r['checkpoint']}   /   {r['status']}",'\n'.join(tests+[r.get('message','')]))
+        elif op=='exercise':
+            text = r['message']
+            self.show('Exercise review',text)
+            if r.get('hint') and messagebox.askyesno('Exercise',text+'\n\nWould you like a hint?',parent=self.win):
+                text += '\n\n'+r['hint']
+                self.show('Exercise review',text)
+                if messagebox.askyesno('Hint',r['hint']+'\n\nShow the variable trace?',parent=self.win):
+                    self.show('Exercise review',text+'\n\n'+'\n'.join(r['trace']))
+        else:
+            self.update(r)
+            if op=='apply':
+                self.note.configure(text='Verified and applied. Restore point   /   '+r['backup'])
+            else:
+                self.note.configure(text='Previous file restored. Reload it in your editor.')
+
+    def close(self):
+        if self.busy:
+            messagebox.showinfo('Operation in progress','Wait for completion or cancel the checks first.',parent=self.win)
+            return
+        if self.current['state'] in ('recording','paused') and not self.client.closed:
+            if messagebox.askyesno('Stop recording?', 'Save the last checkpoint and close CodeTwin?',parent=self.win):
+                self.request('stop',lambda _:self.shutdown())
+            return
+        self.shutdown()
+
+    def shutdown(self):
+        self.win.after_cancel(self.timer)
+        self.client.close()
+        self.win.destroy()
+
+
+if __name__=='__main__':
+    window = tk.Tk()
+    try:
+        app = Desktop(window)
+    except Exception as error:
+        messagebox.showerror('CodeTwin could not start',str(error),parent=window)
+        window.destroy()
+        raise
+    window.mainloop()

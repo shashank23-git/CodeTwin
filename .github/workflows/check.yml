@@ -25,6 +25,16 @@ jobs:
       - run: npm test
       - name: Verify the portable Claude Code skill
         run: python -B skill_checks.py
+      - name: Test desktop capture and recovery
+        run: |
+          node desktop-recorder-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node desktop-test.js
+      - name: Test the extracted desktop application
+        run: |
+          python -B pack_desktop.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B desktop_ui_test.py
       - name: Package extension
         run: |
           python package.py
@@ -40,4 +50,9 @@ jobs:
         with:
           name: CodeTwin-Claude
           path: releases/CodeTwin-Claude-Skill.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: CodeTwin-Desktop
+          path: releases/CodeTwin-Desktop.zip
           if-no-files-found: error
