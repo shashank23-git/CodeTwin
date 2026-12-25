@@ -152,7 +152,7 @@ class Desktop:
         controls = box(header)
         controls.pack(side='right')
         self.title.pack(side='left', fill='x', expand=True)
-        self.subtitle = label(main, 'Capture saved Python changes from any editor.', 10, MUTED)
+        self.subtitle = label(main, 'Track Python, Java, JavaScript and TypeScript saves from any editor.', 10, MUTED)
         self.subtitle.pack(fill='x', pady=(4, 16))
 
         def tool(parent, key, text, fn, bg=WHITE, fg=INK):
@@ -175,8 +175,10 @@ class Desktop:
         self.heading = label(panel, 'Get started', 12, INK, True)
         self.heading.pack(fill='x', padx=17, pady=13)
         box(panel, LINE, height=1).pack(fill='x')
-        bar = box(panel)
-        bar.pack(side='bottom', fill='x', padx=14, pady=12)
+        footer = box(panel)
+        footer.pack(side='bottom', fill='x', padx=14, pady=12)
+        self.review_note = label(footer, 'Tests, exercises and recovery require a Python-only recording.', 10, MUTED)
+        self.recovery_bar = bar = box(footer)
         tool(bar,'apply','Apply and verify',lambda: self.run('apply'),TEAL,WHITE)
         tool(bar,'reject','Dismiss',self.dismiss)
         tool(bar,'undo','Undo recovery',lambda: self.run('undo'))
@@ -198,8 +200,9 @@ class Desktop:
                   '2   Inspect the coupon and membership changes.\n'
                   '3   Choose Preview recovery to test a correction in copies.\n\n'
                   'Or use Open folder to record your own project.\n'
-                  'Select the Python modules and test_*.py files you trust.\n'
-                  'Save in your usual editor, or use Link Claude during recording.')
+                  'Choose .py, .java, .js or .ts files, including a mix of languages.\n'
+                  'Review changes with Scope or use Link Claude to track AI edits.\n'
+                  'For recovery, select only Python files and include test_*.py.')
         self.timer = window.after(700, self.poll)
 
     def show(self, title, text, preview=False):
@@ -218,11 +221,19 @@ class Desktop:
         recording = s['state']=='recording'
         paused = s['state']=='paused'
         active = bool(s['events']) and not paused
-        testable = active and any(n.startswith('test_') for n in s.get('files',[]))
+        python_only = s.get('pythonOnly', False)
+        testable = active and python_only and any(n.startswith('test_') for n in s['files'])
+        if s['events'] and not python_only:
+            self.recovery_bar.pack_forget()
+            self.review_note.pack(fill='x')
+        else:
+            self.review_note.pack_forget()
+            self.recovery_bar.pack(fill='x')
         allowed = dict(checkpoint=recording,pause=recording or paused,stop=recording or paused,
-            apply=self.showing_preview and s.get('canApply'),reject=self.showing_preview,
-            undo=s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
-            scope=active and len(s['events'])>1,label=recording,exercise=active,
+            apply=python_only and self.showing_preview and s.get('canApply'),
+            reject=python_only and self.showing_preview,
+            undo=python_only and s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
+            scope=active and len(s['events'])>1,label=recording,exercise=active and python_only,
             incidents=bool(s.get('root')),claude=recording)
         for key, control in self.tools.items():
             control.configure(state='normal' if not self.busy and allowed[key] else 'disabled')
@@ -266,6 +277,7 @@ class Desktop:
         if not s['events']:
             self.status.configure(text='Ready')
             self.events.delete(0,'end')
+            self.side_info.configure(text='Only selected files are tracked.')
             self.title.configure(text='Open a project')
             self.subtitle.configure(text='No recording selected.')
             self.show('No recording selected','Use Open folder to start a session.')
@@ -276,7 +288,12 @@ class Desktop:
         if s.get('claudeLinked'):
             self.status.configure(text='Recording   /   Claude hooks ready')
         self.subtitle.configure(text='   /   '.join(s['files']))
-        self.side_info.configure(text=f"{len(s['events'])} checkpoints   ·   {len(s['runs'])} test runs")
+        counts = f"{len(s['events'])} checkpoints"
+        if s['pythonOnly']:
+            counts += f"   ·   {len(s['runs'])} test runs"
+        else:
+            counts += f"   ·   {len(s['files'])} files"
+        self.side_info.configure(text=counts)
         if s.get('error'):
             self.note.configure(text=s['state'].capitalize()+'   /   '+s['error'])
         elif s.get('interrupted'):
@@ -336,7 +353,7 @@ class Desktop:
     def choose(self):
         if not self.available():
             return
-        folder = filedialog.askdirectory(title='Choose a Python project',parent=self.win)
+        folder = filedialog.askdirectory(title='Choose a project folder',parent=self.win)
         if folder:
             self.request('list',self.choose_files,root=folder)
 
@@ -353,7 +370,9 @@ class Desktop:
         w = self.dialog('Open folder')
         root = data['root']
         label(w, Path(root).name, 15, INK, True).pack(fill='x')
-        label(w, 'Choose root-level Python files. Include test_*.py to run checks.',10,MUTED).pack(fill='x',pady=8)
+        label(w, 'Select files in this folder (.py, .java, .js or .ts).\n'
+                 'For tests and recovery, select only Python files and include test_*.py.',
+              10,MUTED,justify='left').pack(fill='x',pady=8)
         items = tk.Listbox(w,selectmode='multiple',height=9,width=62,exportselection=False,
                            relief='flat',bg=WHITE,fg=INK,font=(MONO,11),selectbackground=TEAL)
         items.pack(fill='x')
@@ -369,7 +388,7 @@ class Desktop:
         def start():
             names = [items.get(i) for i in items.curselection()]
             if not names:
-                messagebox.showinfo('Select files','Select at least one Python file.',parent=w)
+                messagebox.showinfo('Select files','Select at least one source file.',parent=w)
                 return
             w.destroy()
             self.request('start',root=root,names=names)
@@ -392,6 +411,10 @@ class Desktop:
         button(row,'Open read-only',pick).pack(side='left')
         button(row,'Delete recording',lambda:pick(True)).pack(side='right')
 
+    def scope_example(self, changed=()):
+        name = (changed or self.current['files'])[0]
+        return name + (':coupon_discount' if name.endswith('.py') else ':calculateTotal')
+
     def claude(self):
         if self.current.get('claudeLinked'):
             self.claude_info(self.current)
@@ -402,10 +425,10 @@ class Desktop:
                 'the selected files. Unmatched saves stay Unknown. Prompts and chat\n'
                 'transcripts are excluded. Pause or Stop removes this temporary link.',
                 10,MUTED,justify='left').pack(fill='x',pady=12)
-        label(w,'Allowed file or function (optional)',10,INK,True).pack(fill='x')
+        label(w,'Allowed file, function or method (optional)',10,INK,True).pack(fill='x')
         field = ttk.Combobox(w,values=self.current['files'],width=50)
         field.pack(fill='x',pady=(6,0))
-        label(w,'Example   pricing.py:coupon_discount',9,MUTED).pack(fill='x',pady=(4,14))
+        label(w,'Example   '+self.scope_example(),9,MUTED,wraplength=450).pack(fill='x',pady=(4,14))
         row = box(w)
         row.pack(fill='x')
         def create():
@@ -455,13 +478,14 @@ class Desktop:
         if self.current['state']=='recording':
             self.request('pause')
         elif messagebox.askyesno('Resume recording?',
-                'Use current files as a fresh baseline? Recovery cannot cross the gap.',parent=self.win):
+                'Use current files as a fresh baseline? Changes during the pause will be skipped.',parent=self.win):
             self.request('resume')
 
     def scope(self):
         e = self.point()
         scope = simpledialog.askstring('Review scope',
-            'Allowed file or function, for example pricing.py:coupon_discount.\nLeave blank to list changes only.',
+            'Enter a filename or add a function or method name.\n'
+            'Example   '+self.scope_example(e['changed'])+'\nLeave blank to list changes only.',
             initialvalue='pricing.py:coupon_discount' if self.current.get('example') else '',parent=self.win)
         if scope is not None:
             self.request('scope',lambda r:self.show(f"Scope review   /   #{e['id']}",'\n'.join(r['lines'])),
@@ -493,7 +517,7 @@ class Desktop:
                     lines.append(f"   {stamp(attempt['start'],True)}   #{attempt['checkpoint']}")
                 if g['resolved']:
                     lines.append(f"PASS   {stamp(g['resolved']['start'],True)}   #{g['resolved']['checkpoint']}")
-            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures. Use Run tests to collect results.')
+            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures in saved Python test runs.')
         self.request('incidents',results,approved=True)
 
     def exercise(self):

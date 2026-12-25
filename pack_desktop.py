@@ -9,6 +9,7 @@ OUTPUT = ROOT / "releases" / "CodeTwin-Desktop.zip"
 FILES = (
     "Start-CodeTwin.cmd", "Start-CodeTwin.command",
     "desktop.py", "desktop-backend.js", "desktop-recorder.js",
+    "source-files.js", "scope-report.js", "source-scope.js",
     "claude-skill/desktop-hooks/claude-hook.js",
     "claude-skill/desktop-hooks/claude-channel.js",
     "claude-skill/desktop-hooks/claude-evidence.js",

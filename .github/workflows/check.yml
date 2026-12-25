@@ -35,6 +35,11 @@ jobs:
           node desktop-recorder-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node desktop-test.js
+      - name: Check mixed-language recording, scope and Claude attribution
+        run: |
+          node source-scope-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node language-desktop-test.js
       - name: Test the extracted desktop application
         run: |
           python -B pack_desktop.py

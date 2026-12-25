@@ -4,10 +4,11 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const crypto = require('node:crypto')
-const {execFileSync} = require('node:child_process')
 const packed = path.join(__dirname,'runtime')
 const runtime = fs.existsSync(packed) ? packed : path.resolve(__dirname,'..')
 const core = require(path.join(runtime,'core.js'))
+const {safeName} = require(path.join(runtime,'source-files.js'))
+const {scopeReport} = require(path.join(runtime,'scope-report.js'))
 const engine = require(path.join(runtime,'engine.js'))
 const {run} = require(path.join(runtime,'worker.js'))
 const python = process.env.CODETWIN_PYTHON || (process.platform==='win32'?'python':'python3')
@@ -18,9 +19,9 @@ const file = path.join(dir,key+'.json')
 const [action='help',...args] = process.argv.slice(2)
 function need(ok,why){if(!ok)throw Error(why)}
 function checkNames(names){
-  need(names.length>0 && names.length<=32 && names.every(core.safeName) &&
+  need(names.length>0 && names.length<=32 && names.every(safeName) &&
     new Set(names.map(x=>x.toLowerCase())).size===names.length,
-    'Select 1–32 distinct root-level Python filenames such as pricing.py and test_checkout.py.')
+    'Select 1–32 distinct root-level .py, .java, .js or .ts files.')
 }
 function snapshot(names){
   checkNames(names)
@@ -29,7 +30,7 @@ function snapshot(names){
   for(const name of names){
     const full=path.join(root,name)
     const info=fs.lstatSync(full)
-    need(info.isFile() && info.size<=131072,'Only regular Python files up to 128 KiB each are supported.')
+    need(info.isFile() && info.nlink===1 && info.size<=131072,'Only regular, unlinked source files up to 128 KiB each are supported.')
     total+=info.size
     need(total<=262144,'Select at most 256 KiB per checkpoint.')
     const value=fs.readFileSync(full,'utf8')
@@ -54,7 +55,7 @@ function save(s){
   } finally {fs.rmSync(next,{force:true})}
 }
 function load(){
-  need(fs.existsSync(file),'No baseline here. Start a session with explicit Python files first.')
+  need(fs.existsSync(file),'No baseline here. Start a session with explicit source files first.')
   const info=fs.lstatSync(file)
   need(info.isFile()&&info.size<=33554432,'Invalid local session.')
   const s=JSON.parse(fs.readFileSync(file,'utf8'))
@@ -62,7 +63,8 @@ function load(){
   return s
 }
 function status(s){
-  return {files:Object.keys(s.events[0].files),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
+  const files=Object.keys(s.events[0].files)
+  return {files,pythonOnly:files.every(core.safeName),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
 }
 async function recover(s){
   const last=s.events.at(-1)
@@ -80,7 +82,7 @@ async function recover(s){
   return summary
 }
 async function main(){
-  if(action==='help')return {commands:['demo','start <filenames>','status','review [file.py:function]','checkpoint','recover --run-tests','forget --confirm']}
+  if(action==='help')return {commands:['demo','start <filenames>','status','review [filename:function]','checkpoint','recover --run-tests','forget --confirm']}
   if(action==='demo'){
     need(!args.length,'Use demo without arguments.')
     const {checkout}=require(path.join(runtime,'example.js'))
@@ -108,13 +110,8 @@ async function main(){
     const last=s.events.at(-1)
     const files=snapshot(Object.keys(last.files))
     if(action==='review'){
-      need(args.length<=1 && (!args.length || /^[A-Za-z_]\w*\.py(?::[A-Za-z_]\w*)?$/.test(args[0])),
-        'Choose file.py, file.py:function or leave the scope blank.')
-      const result=execFileSync(python,['-I','-B',path.join(runtime,'scope_review.py')],{
-        input:JSON.stringify({before:last.files,after:files,scope:args[0]||''}),
-        encoding:'utf8',timeout:15000,windowsHide:true
-      })
-      return {since:last.id,...JSON.parse(result)}
+      need(args.length<=1,'Review accepts a single file or function scope.')
+      return {since:last.id,...scopeReport(last.files,files,args[0]||'',python)}
     }
     if(action==='checkpoint'){
       need(!args.length,'Use checkpoint without arguments.')
@@ -122,6 +119,8 @@ async function main(){
       if(core.capture(s,files,'Manual'))save(s)
       return status(s)
     }
+    need(Object.keys(files).every(core.safeName),
+      'Verified recovery requires a Python-only recording. Use review to inspect these edits.')
     need(args.length===1&&args[0]==='--run-tests','Recovery needs permission to run trusted Python tests.')
     core.capture(s,files,'Current files')
     return await recover(s)

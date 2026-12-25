@@ -8,7 +8,7 @@ Use `/codetwin` to save checkpoints, spot changes outside a request, and preview
 
 1. Install Node.js 18+ and Python 3.11+. Download the ZIP above and extract its entire `codetwin` folder into your project's `.claude/skills/` directory. The ZIP includes the shared runtime.
 2. Start Claude Code in the project and run `/codetwin demo`. The demo uses a bundled checkout example.
-3. For your own project, select Python files in the project root. Include the tests you want to run.
+3. For your own project, select Python, Java, JavaScript or TypeScript files in the project root. For test-based recovery, select only Python files and include the tests you want to run.
 
 | When | Example command |
 | --- | --- |
@@ -18,6 +18,8 @@ Use `/codetwin` to save checkpoints, spot changes outside a request, and preview
 | To inspect previous checkpoints | `/codetwin status` |
 | If a later change breaks a test | `/codetwin recover` |
 | To forget this project's saved history | `/codetwin forget` |
+
+For a mixed project, try `/codetwin start Pricing.java cart.js coupon.ts`. After an edit, run `/codetwin review Pricing.java:coupon` to check for changes outside that method. Java, JavaScript and TypeScript caller matches are estimates based on names.
 
 The skill saves selected source files under `~/.codetwin/cli`. Recovery asks permission to run your tests in temporary copies and shows a preview. Your source files stay unchanged.
 

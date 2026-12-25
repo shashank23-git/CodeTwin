@@ -5,8 +5,9 @@ const os = require('node:os')
 const path = require('node:path')
 const readline = require('node:readline')
 const { createHash } = require('node:crypto')
-const { execFileSync } = require('node:child_process')
+const { scopeReport } = require('./scope-report')
 const { Recorder, listFiles } = require('./desktop-recorder')
+const { checkedScope } = require('./source-files')
 const { History } = require('./history')
 const { prepare } = require('./apply')
 const { run } = require('./worker')
@@ -29,10 +30,6 @@ function disconnect(){
     old.channel.close()
   }
 }
-function scopeReport(prev,current,scope,timeout=15000){
-  return JSON.parse(execFileSync(python,['-I','-B',path.join(__dirname,'scope_review.py')],{
-    input:JSON.stringify({before:prev.files,after:current.files,scope}),encoding:'utf8',timeout,windowsHide:true}))
-}
 function receive(owner,event){
   if(!link||link.evidence!==owner||writing||session.state!=='recording')return
   try{
@@ -42,7 +39,7 @@ function receive(owner,event){
     if(!point)return
     pending=undefined
     try{
-      const {lines}=scopeReport(points[point.id-1],point,link.scope,2200)
+      const {lines}=scopeReport(points[point.id-1].files,point.files,link.scope,python,2200)
       point.claude.lines=lines.slice(0,60).map(line=>line.slice(0,400))
       if(lines.length>60)point.claude.lines.push('More results available under Scope.')
     }catch{
@@ -70,7 +67,8 @@ function state(){
   const s=session
   return {start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
     claudeLinked:!!link,claudeScope:link?.scope,settings:link?.channel.settings,
-    files:Object.keys(s.events[0].files),error:fault||recorder?.error||'',
+    files:Object.keys(s.events[0].files),pythonOnly:Object.keys(s.events[0].files).every(core.safeName),
+    error:fault||recorder?.error||'',
     events:s.events.map(({id,segment,origin,at,reason,changed,claude})=>({id,segment,origin,at,reason,changed,claude})),
     canApply:!!pending&&pending.last===s.events.at(-1)&&s.state==='recording',
     canUndo:!!undo&&s.state==='recording',runs:s.runs||[]}
@@ -168,10 +166,8 @@ async function handle(q){
   if(q.op==='claudeConnect'){
     need(q.approved===true,'Approve the temporary Claude Code connection first.')
     need(recorder&&s.state==='recording'&&!link,'Start a recording or disconnect the previous link first.')
-    const scope=(q.scope||'').trim()
     const names=Object.keys(s.events[0].files)
-    need(!scope||(/^[a-zA-Z_]\w*\.py(?::[a-zA-Z_]\w*)?$/.test(scope)&&names.includes(scope.split(':')[0])),
-      'Choose a tracked file, file.py:function, or leave the scope blank.')
+    const scope=checkedScope(q.scope||'',names)
     const evidence=new Evidence(recorder)
     connecting=true
     try{
@@ -210,7 +206,7 @@ async function handle(q){
       return {diff:diff(prev.files,selected.files)}
     }
     need(match,'Select a change in the same recording segment.')
-    return scopeReport(prev,selected,q.scope||'')
+    return scopeReport(prev.files,selected.files,q.scope||'',python)
   }
   need(q.approved===true,'Explicit approval required for this operation.')
   if(q.op==='incidents'){
@@ -219,6 +215,8 @@ async function handle(q){
     return {groups:summarize(db.list().map(id=>{const {start,runs}=db.load(id);return {start,runs}}))}
   }
   need(s.state!=='paused','Resume before running checks.')
+  need(Object.keys(last.files).every(core.safeName),
+    'Tests, exercises and verified recovery require a Python-only recording. Use Scope to review these edits.')
   if(q.op==='undo'){
     need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
     fresh(last)

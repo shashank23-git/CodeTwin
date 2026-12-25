@@ -5,12 +5,12 @@ const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
 const {randomBytes, timingSafeEqual} = require('node:crypto')
-const {safeName} = require('../../core')
+const {safeName} = require('../../source-files')
 const {fileKey, mac, limit, sanitize} = require('./claude-hook')
 
 async function connect(storageDir, root, names, onEvent) {
   if (!Array.isArray(names) || !names.length || names.some(n => typeof n !== 'string' || !safeName(n)))
-    throw Error('Select Python files before linking Claude Code.')
+    throw Error('Select source files before linking Claude Code.')
   const project = fs.realpathSync(root)
   const storage = path.resolve(storageDir)
   let parent = storage

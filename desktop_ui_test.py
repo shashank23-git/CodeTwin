@@ -108,7 +108,53 @@ def check():
             assert not settings.exists() and not ui.current['claudeLinked']
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
-            print('Packaged UI passed: checkout, preview, real save, Claude link, Write attribution, scope, pause and stop.')
+
+            # Select all four languages through the real project picker. A Python
+            # test file in this mix must never enable tests or recovery.
+            mixed = Path(tmp) / 'mixed project'
+            mixed.mkdir()
+            sources = {
+                'test_checkout.py': 'def test_total(): pass\n',
+                'Checkout.java': 'class Checkout { int total() { return 500; } }\n',
+                'cart.js': 'function total() { return 500; }\n',
+                'pricing.ts': 'export function total(): number { return 500; }\n',
+            }
+            for name, source in sources.items():
+                (mixed / name).write_text(source, encoding='utf8')
+            with patch.object(desktop.filedialog, 'askdirectory', return_value=str(mixed)):
+                ui.choose()
+            wait(lambda: button_named('Start recording'))
+            picker = find(win, lambda widget: isinstance(widget, desktop.tk.Listbox)
+                          and widget is not ui.events)
+            assert set(picker.get(0, 'end')) == set(sources)
+            picker.selection_set(0, 'end')
+            button_named('Start recording').invoke()
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            assert not ui.current['pythonOnly'] and ui.review_note.winfo_ismapped()
+            assert not ui.recovery_bar.winfo_ismapped()
+            for name, source in sources.items():
+                if name.endswith('.py'):
+                    continue
+                updated = source.replace('500', '540')
+                (mixed / name).write_text(updated, encoding='utf8')
+                wait(lambda: '@@ '+name in ui.body.get('1.0','end'))
+                diff = ui.body.get('1.0','end')
+                assert '- '+source.strip() in diff and '+ '+updated.strip() in diff
+            for action in ('test','exercise','preview','apply','undo'):
+                assert ui.tools[action]['state']=='disabled', action
+            for action in ('scope','label','claude','checkpoint'):
+                assert ui.tools[action]['state']=='normal', action
+            with patch.object(desktop.simpledialog, 'askstring', return_value='Checkout.java:total'):
+                ui.tools['scope'].invoke()
+            wait(lambda: 'Scope review' in ui.heading['text'])
+            assert 'Outside scope' in ui.body.get('1.0','end')
+            ui.tools['stop'].invoke()
+            wait(lambda: ui.current['state']=='stopped')
+            ui.demo()
+            wait(lambda: ui.current.get('example') and not ui.client.pending)
+            assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
+            assert ui.tools['preview']['state']=='normal'
+            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope and Python-only controls.')
         finally:
             ui.shutdown()
 

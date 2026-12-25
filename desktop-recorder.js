@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {TextDecoder} = require('node:util')
 const core = require('./core')
+const {safeName} = require('./source-files')
 const {History} = require('./history')
 
 const MAX_FILE = 128 * 1024
@@ -24,7 +25,7 @@ function eligible(st) {
 function listFiles(root) {
   const dir = directory(root)
   return fs.readdirSync(dir).filter(name => {
-    if (!core.safeName(name)) return false
+    if (!safeName(name)) return false
     try { return eligible(fs.lstatSync(path.join(dir,name))) }
     catch { return false } // An editor may replace a file during enumeration.
   }).sort()
@@ -76,9 +77,9 @@ class Recorder {
   constructor(root,names,storageDir) {
     this.root = directory(root)
     if (!Array.isArray(names) || names.length === 0 ||
-        names.some(n => typeof n !== 'string' || !core.safeName(n)) ||
+        names.some(n => !safeName(n)) ||
         new Set(names.map(n => n.toLowerCase())).size !== names.length)
-      throw Error('Select distinct Python filenames from the folder root.')
+      throw Error('Select distinct Python, Java, JavaScript or TypeScript files from the folder root.')
     this.names = Object.freeze([...names].sort())
     if (!storageDir) throw Error('Select local history storage.')
     this.storage = path.resolve(storageDir)

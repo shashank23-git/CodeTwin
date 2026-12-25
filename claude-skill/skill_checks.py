@@ -72,6 +72,37 @@ def test_portable_skill():
         assert not list((directory/'stored').glob('*.json'))
         print('Portable skill passed: scope, snapshots, approvals, replay, unchanged files and deletion.')
 
+        # A mixed recording supports static review. Even approved recovery must
+        # stop before invoking a Python test from this project.
+        marker = directory / 'test-was-executed'
+        mixed = {
+            'Pricing.java': ('class Pricing {\n'
+                             '    int coupon(int n) { return 50; }\n'
+                             '    int delivery(int n) { return n >= 500 ? 0 : 40; }\n}\n'),
+            'price-helper.js': 'export function fee(total) { return total; }\n',
+            'app.test.ts': 'const result: number = fee(500);\n',
+            'tax.py': 'def tax(total):\n    return total * 0.1\n',
+            'test_probe.py': f'from pathlib import Path\nPath({str(marker)!r}).touch()\n',
+        }
+        for name, source in mixed.items():
+            (project / name).write_bytes(source.encode())
+        assert set(invoke('start', *mixed)['files']) == set(mixed)
+        invoke('review', '../Pricing.java:coupon', fail=True)
+        (project / 'Pricing.java').write_bytes(mixed['Pricing.java'].replace('>=', '>').encode())
+        review = invoke('review', 'Pricing.java:coupon')
+        assert any('Outside scope' in line and 'Pricing.java:delivery' in line for line in review['lines'])
+        assert invoke('checkpoint')['checkpoints'][-1]['changed'] == ['Pricing.java']
+        (project / 'tax.py').write_bytes(mixed['tax.py'].replace('0.1', '0.2').encode())
+        review = invoke('review', 'price-helper.js:fee')
+        assert any('Outside scope' in line and 'tax.py' in line for line in review['lines'])
+        assert 'Python' in invoke('recover', '--run-tests', fail=True)['error']
+        assert not marker.exists()
+        assert len(invoke('status')['checkpoints']) == 2
+        invoke('forget', '--confirm')
+        invoke('status', fail=True)
+        assert not list((directory/'stored').glob('*.json'))
+        print('Mixed portable skill passed: Java and Python scope, checkpoints, execution limits and deletion.')
+
 
 if __name__ == '__main__':
     test_checkout_skill()

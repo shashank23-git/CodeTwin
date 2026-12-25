@@ -4,7 +4,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const net = require('node:net')
 const path = require('node:path')
-const {safeName} = require('../../core')
+const {safeName} = require('../../source-files')
 
 const limit = 2 * 1024 * 1024
 const hash = text => crypto.createHash('sha256').update(text).digest('hex')
