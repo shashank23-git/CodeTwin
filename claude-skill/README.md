@@ -2,13 +2,13 @@
 
 [Download the skill](../releases/CodeTwin-Claude-Skill.zip) · [Command instructions](SKILL.md) · [Desktop hooks](desktop-hooks/)
 
-Use `/codetwin` to save checkpoints, spot changes outside a request, and preview a fix for a failing Python test.
+Use `/codetwin` to save checkpoints, spot changes outside a request, and preview a fix for a failing Python or Java test.
 
 ## Try it
 
 1. Install Node.js 18+ and Python 3.11+. Download the ZIP above and extract its entire `codetwin` folder into your project's `.claude/skills/` directory. The ZIP includes the shared runtime.
 2. Start Claude Code in the project and run `/codetwin demo`. The demo uses a bundled checkout example.
-3. For your own project, select Python, Java, JavaScript or TypeScript files in the project root. For test-based recovery, select only Python files and include the tests you want to run.
+3. For your own project, select Python, Java, JavaScript or TypeScript files in the project root. For test-based recovery, select one language and include its tests. Python uses `test_*.py`. Java uses standalone `*Test.java` classes with a main method and assertions (JDK 17+).
 
 | When | Example command |
 | --- | --- |
@@ -18,6 +18,8 @@ Use `/codetwin` to save checkpoints, spot changes outside a request, and preview
 | To inspect previous checkpoints | `/codetwin status` |
 | If a later change breaks a test | `/codetwin recover` |
 | To forget this project's saved history | `/codetwin forget` |
+
+For Java, try `/codetwin start Pricing.java PricingTest.java` in a copy of the [sample project](../java-demo/). Use `/codetwin checkpoint` between edits. With your approval, `/codetwin recover` runs the tests and previews a repair. Java replay covers simple single-line returns and assignments in uniquely named methods.
 
 For a mixed project, try `/codetwin start Pricing.java cart.js coupon.ts`. After an edit, run `/codetwin review Pricing.java:coupon` to check for changes outside that method. Java, JavaScript and TypeScript caller matches are estimates based on names.
 

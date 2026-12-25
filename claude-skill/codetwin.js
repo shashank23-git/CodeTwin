@@ -10,6 +10,7 @@ const core = require(path.join(runtime,'core.js'))
 const {safeName} = require(path.join(runtime,'source-files.js'))
 const {scopeReport} = require(path.join(runtime,'scope-report.js'))
 const engine = require(path.join(runtime,'engine.js'))
+const {javaState,javaStrategy,runJava} = require(path.join(runtime,'java-support.js'))
 const {run} = require(path.join(runtime,'worker.js'))
 const python = process.env.CODETWIN_PYTHON || (process.platform==='win32'?'python':'python3')
 const root = fs.realpathSync(process.cwd())
@@ -64,12 +65,16 @@ function load(){
 }
 function status(s){
   const files=Object.keys(s.events[0].files)
-  return {files,pythonOnly:files.every(core.safeName),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
+  return {files,...javaState(s.events[0].files),pythonOnly:files.every(core.safeName),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
 }
 async function recover(s){
   const last=s.events.at(-1)
   let runs=0
-  const r=await engine.search(s.events,files=>{runs++;return run(files,python)},()=>false,python)
+  const {javaOnly}=javaState(last.files)
+  const r=await engine.search(s.events,files=>{
+    runs++
+    return javaOnly?runJava(files):run(files,python)
+  },()=>false,python,javaOnly?javaStrategy:undefined)
   if(!s.example)need(JSON.stringify(snapshot(Object.keys(last.files)))===JSON.stringify(last.files),
     'The project changed during verification. Discarding the preview.')
   const summary={previewOnly:true,runs,reason:r.reason,log:r.log}
@@ -119,9 +124,9 @@ async function main(){
       if(core.capture(s,files,'Manual'))save(s)
       return status(s)
     }
-    need(Object.keys(files).every(core.safeName),
-      'Verified recovery requires a Python-only recording. Use review to inspect these edits.')
-    need(args.length===1&&args[0]==='--run-tests','Recovery needs permission to run trusted Python tests.')
+    need(Object.keys(files).every(core.safeName)||javaState(files).javaOnly,
+      'Verified recovery requires a Python-only or Java-only recording. Use review to inspect these edits.')
+    need(args.length===1&&args[0]==='--run-tests','Recovery needs permission to run trusted tests.')
     core.capture(s,files,'Current files')
     return await recover(s)
   }finally{ if(changesState)fs.rmSync(lock,{force:true}) }

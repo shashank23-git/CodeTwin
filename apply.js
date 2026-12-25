@@ -47,7 +47,7 @@ function replace(file, before, after) {
   }
 }
 
-function prepare(root, expectedFiles, candidateFiles, storageDir) {
+function prepare(root, expectedFiles, candidateFiles, storageDir, java = false) {
   if (!root || !storageDir) throw Error('Workspace and private storage are required.')
   root = path.resolve(root)
   const backups = path.resolve(storageDir, 'restore')
@@ -56,13 +56,20 @@ function prepare(root, expectedFiles, candidateFiles, storageDir) {
     throw Error('Restore points must be outside the project.')
   const original = {...expectedFiles}, next = {...candidateFiles}
   const names = Object.keys(original)
+  // Desktop explicitly opts into Java. Existing Python-only callers keep their allowlist.
+  const policy = java ? require('./java-files') : null
+  if (policy) {
+    policy.validateJavaFiles(original)
+    policy.validateJavaFiles(next)
+  }
+  const validName = policy ? policy.isJavaName : safeName
   if (names.length !== Object.keys(next).length ||
       new Set(names.map(n => n.toLowerCase())).size !== names.length ||
-      names.some(n => !safeName(n) || typeof original[n] !== 'string' || typeof next[n] !== 'string'))
+      names.some(n => !validName(n) || typeof original[n] !== 'string' || typeof next[n] !== 'string'))
     throw Error('Invalid tracked file set.')
   const edits = names.filter(n => original[n] !== next[n])
-  if (edits.length !== 1 || /^(test_|conftest\.py$)|_test\.py$/i.test(edits[0]))
-    throw Error('Expected exactly one changed Python source file outside the tests.')
+  if (edits.length !== 1 || (policy ? policy.isJavaTest(edits[0]) : /^(test_|conftest\.py$)|_test\.py$/i.test(edits[0])))
+    throw Error('Expected exactly one changed source file outside the tests.')
   const name = edits[0], target = path.join(root, name)
   let restorePoint, state = 'ready'
   function check(files) {

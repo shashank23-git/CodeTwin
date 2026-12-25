@@ -7,6 +7,7 @@ SKILL = Path(__file__).resolve().parent
 ROOT = SKILL.parent
 OUTPUT = ROOT / "releases" / "CodeTwin-Claude-Skill.zip"
 RUNTIME = (
+    "java-files.js", "java-support.js", "java-worker.js", "java-replay.js",
     "source-files.js", "scope-report.js", "source-scope.js",
     "core.js", "engine.js", "worker.js", "scope_review.py", "bridge.py",
     "replay.py", "runner.py", "example.js", "fixture.json",

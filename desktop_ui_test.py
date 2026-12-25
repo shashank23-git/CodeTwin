@@ -150,11 +150,60 @@ def check():
             assert 'Outside scope' in ui.body.get('1.0','end')
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
+
+            # Exercise Java controls and decline every execution request.
+            ui.request('start', root=str(mixed), names=['Checkout.java'])
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            assert ui.current['javaOnly'] and not ui.current['javaTestable']
+            assert '*Test.java' in ui.review_note['text']
+            assert ui.tools['test']['state']=='disabled'
+            ui.tools['stop'].invoke()
+            wait(lambda: ui.current['state']=='stopped')
+            (mixed/'CheckoutTest.java').write_text(
+                'class CheckoutTest { public static void main(String[] args) { '
+                'assert new Checkout().total() == 500; } }\n', encoding='utf8')
+            ui.request('start', root=str(mixed), names=['Checkout.java','CheckoutTest.java'])
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            assert ui.current['javaOnly'] and ui.current['javaTestable']
+            assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
+            assert ui.tools['test']['state']=='normal'
+            assert ui.tools['preview']['state']=='disabled'
+            assert ui.tools['exercise']['state']=='disabled'
+            (mixed/'Checkout.java').write_text(sources['Checkout.java'],encoding='utf8')
+            wait(lambda: '@@ Checkout.java' in ui.body.get('1.0','end') and not ui.client.pending)
+            assert ui.tools['preview']['state']=='normal'
+            assert ui.tools['apply']['state']=='disabled'
+            assert ui.tools['undo']['state']=='disabled'
+            with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask, \
+                    patch.object(ui,'request') as request:
+                for action in ('test','preview','apply'):
+                    if action=='apply':
+                        ui.result('preview',dict(diff='@@ Checkout.java',log=[],verified=True,
+                                  tests=['CheckoutTest'],canApply=True,reason='Verified'))
+                    assert ui.tools[action]['state']=='normal'
+                    ui.tools[action].invoke()
+                    ask.assert_called_once()
+                    message = ask.call_args.args[1]
+                    assert ask.call_args.kwargs['default']=='no'
+                    assert 'JDK 17+' in message and 'assertions enabled' in message
+                    assert 'account permissions' in message and 'CheckoutTest.java' in message
+                    assert 'Python' not in message
+                    ask.reset_mock()
+                ui.current.update(canApply=False,canUndo=True)
+                ui.enable()
+                assert ui.tools['undo']['state']=='normal'
+                ui.tools['undo'].invoke()
+                ask.assert_called_once()
+                assert 'Restore' in ask.call_args.args[1] and 'compile' not in ask.call_args.args[1]
+                request.assert_not_called()
+            ui.tools['stop'].invoke()
+            wait(lambda: ui.current['state']=='stopped')
+            assert ui.tools['undo']['state']=='disabled'
             ui.demo()
             wait(lambda: ui.current.get('example') and not ui.client.pending)
             assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
             assert ui.tools['preview']['state']=='normal'
-            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope and Python-only controls.')
+            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope and Java consent.')
         finally:
             ui.shutdown()
 

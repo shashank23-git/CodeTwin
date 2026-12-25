@@ -177,7 +177,7 @@ class Desktop:
         box(panel, LINE, height=1).pack(fill='x')
         footer = box(panel)
         footer.pack(side='bottom', fill='x', padx=14, pady=12)
-        self.review_note = label(footer, 'Tests, exercises and recovery require a Python-only recording.', 10, MUTED)
+        self.review_note = label(footer, '', 10, MUTED, justify='left', wraplength=550)
         self.recovery_bar = bar = box(footer)
         tool(bar,'apply','Apply and verify',lambda: self.run('apply'),TEAL,WHITE)
         tool(bar,'reject','Dismiss',self.dismiss)
@@ -202,7 +202,8 @@ class Desktop:
                   'Or use Open folder to record your own project.\n'
                   'Choose .py, .java, .js or .ts files, including a mix of languages.\n'
                   'Review changes with Scope or use Link Claude to track AI edits.\n'
-                  'For recovery, select only Python files and include test_*.py.')
+                  'For recovery, record one language with its tests.\n'
+                  'Use test_*.py for Python or *Test.java for Java (JDK 17+).')
         self.timer = window.after(700, self.poll)
 
     def show(self, title, text, preview=False):
@@ -222,17 +223,23 @@ class Desktop:
         paused = s['state']=='paused'
         active = bool(s['events']) and not paused
         python_only = s.get('pythonOnly', False)
-        testable = active and python_only and any(n.startswith('test_') for n in s['files'])
-        if s['events'] and not python_only:
+        java_only = s.get('javaOnly', False)
+        java_ready = java_only and s.get('javaTestable', False)
+        recovery = python_only or java_ready
+        testable = active and (java_ready or (python_only and any(n.startswith('test_') for n in s['files'])))
+        if s['events'] and not recovery:
+            note = ('Select Java sources and a *Test.java class with a main method in the default package.'
+                    if java_only else 'Review only. For tests and recovery, record Python or Java separately.')
+            self.review_note.configure(text=note)
             self.recovery_bar.pack_forget()
             self.review_note.pack(fill='x')
         else:
             self.review_note.pack_forget()
             self.recovery_bar.pack(fill='x')
         allowed = dict(checkpoint=recording,pause=recording or paused,stop=recording or paused,
-            apply=python_only and self.showing_preview and s.get('canApply'),
-            reject=python_only and self.showing_preview,
-            undo=python_only and s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
+            apply=recovery and recording and self.showing_preview and s.get('canApply'),
+            reject=recovery and self.showing_preview,
+            undo=recovery and recording and s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
             scope=active and len(s['events'])>1,label=recording,exercise=active and python_only,
             incidents=bool(s.get('root')),claude=recording)
         for key, control in self.tools.items():
@@ -289,7 +296,7 @@ class Desktop:
             self.status.configure(text='Recording   /   Claude hooks ready')
         self.subtitle.configure(text='   /   '.join(s['files']))
         counts = f"{len(s['events'])} checkpoints"
-        if s['pythonOnly']:
+        if s['pythonOnly'] or s.get('javaTestable'):
             counts += f"   ·   {len(s['runs'])} test runs"
         else:
             counts += f"   ·   {len(s['files'])} files"
@@ -371,7 +378,9 @@ class Desktop:
         root = data['root']
         label(w, Path(root).name, 15, INK, True).pack(fill='x')
         label(w, 'Select files in this folder (.py, .java, .js or .ts).\n'
-                 'For tests and recovery, select only Python files and include test_*.py.',
+                 'For recovery, choose one language with its tests.\n'
+                 'Python uses test_*.py. Java requires JDK 17+ and *Test.java\n'
+                 'classes with a main method and assertions in the default package.',
               10,MUTED,justify='left').pack(fill='x',pady=8)
         items = tk.Listbox(w,selectmode='multiple',height=9,width=62,exportselection=False,
                            relief='flat',bg=WHITE,fg=INK,font=(MONO,11),selectbackground=TEAL)
@@ -517,7 +526,7 @@ class Desktop:
                     lines.append(f"   {stamp(attempt['start'],True)}   #{attempt['checkpoint']}")
                 if g['resolved']:
                     lines.append(f"PASS   {stamp(g['resolved']['start'],True)}   #{g['resolved']['checkpoint']}")
-            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures in saved Python test runs.')
+            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures in saved test runs.')
         self.request('incidents',results,approved=True)
 
     def exercise(self):
@@ -545,7 +554,12 @@ class Desktop:
         message = explanation[op]+'\n\n'+', '.join(s['files'])
         if op in ('apply','undo'):
             message += '\n\nSave all editor buffers first. CodeTwin cannot see unsaved changes. Reload the editor after this operation.'
-        if op!='undo':
+        if op!='undo' and s.get('javaOnly'):
+            message += ('\n\nCodeTwin will compile these files with JDK 17+ in temporary folders '
+                        'and run each *Test.java main method with assertions enabled. '
+                        'Run only trusted code. Java runs with your account permissions '
+                        'and can access files outside those folders.')
+        elif op!='undo':
             message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
         if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):
             return

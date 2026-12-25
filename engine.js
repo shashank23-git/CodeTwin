@@ -40,8 +40,8 @@ function plan(history, end, python) {
     });
 }
 const ids = (values) => JSON.stringify([...values].sort());
-async function search(h, run, cancelled = () => false, python = 'python') {
-    validate(h);
+async function search(h, run, cancelled = () => false, python = 'python', strategy = { validate, plan }) {
+    strategy.validate(h);
     const log = [];
     function guard() { if (cancelled())
         throw Error('Cancelled'); }
@@ -81,7 +81,7 @@ async function search(h, run, cancelled = () => false, python = 'python') {
         }
     }
     log.push('First observed regression at #' + h[end].id + ' after #' + h[end - 1].id);
-    const options = await plan(h, end, python);
+    const options = await strategy.plan(h, end, python);
     let best, minimum = Infinity;
     for (const { skip, text, conflict } of options) {
         guard();

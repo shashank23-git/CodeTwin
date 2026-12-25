@@ -35,8 +35,8 @@ function plan(history:Point[],end:number,python:string):Promise<Candidate[]> {
   })
 }
 const ids=(values:string[])=>JSON.stringify([...values].sort())
-export async function search(h:Point[],run:(f:Files)=>Promise<Result>,cancelled=()=>false,python='python'):Promise<Verdict> {
-  validate(h)
+export async function search(h:Point[],run:(f:Files)=>Promise<Result>,cancelled=()=>false,python='python', strategy:{validate:(h:Point[])=>void,plan:(h:Point[],end:number,python:string)=>Candidate[]|Promise<Candidate[]>}={validate,plan}):Promise<Verdict> {
+  strategy.validate(h)
   const log:string[]=[]
   function guard(){if(cancelled())throw Error('Cancelled')}
   const check=async(files:Files)=>{
@@ -68,7 +68,7 @@ export async function search(h:Point[],run:(f:Files)=>Promise<Result>,cancelled=
     }
   }
   log.push('First observed regression at #'+h[end].id+' after #'+h[end-1].id)
-  const options=await plan(h,end,python)
+  const options=await strategy.plan(h,end,python)
   let best:Verdict|undefined,minimum=Infinity
   for(const {skip,text,conflict} of options){
     guard()
