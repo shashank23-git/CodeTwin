@@ -47,7 +47,7 @@ function replace(file, before, after) {
   }
 }
 
-function prepare(root, expectedFiles, candidateFiles, storageDir, java = false) {
+function prepare(root, expectedFiles, candidateFiles, storageDir, kind = 'python') {
   if (!root || !storageDir) throw Error('Workspace and private storage are required.')
   root = path.resolve(root)
   const backups = path.resolve(storageDir, 'restore')
@@ -56,19 +56,29 @@ function prepare(root, expectedFiles, candidateFiles, storageDir, java = false) 
     throw Error('Restore points must be outside the project.')
   const original = {...expectedFiles}, next = {...candidateFiles}
   const names = Object.keys(original)
-  // Desktop explicitly opts into Java. Existing Python-only callers keep their allowlist.
-  const policy = java ? require('./java-files') : null
-  if (policy) {
-    policy.validateJavaFiles(original)
-    policy.validateJavaFiles(next)
-  }
-  const validName = policy ? policy.isJavaName : safeName
+  // Only the desktop opts into additional languages. The extension keeps its
+  // Python-only policy. Accept the original Java boolean for existing clients.
+  let validName = safeName
+  let protectedFile = n => /^(test_|conftest\.py$)|_test\.py$/i.test(n)
+  if (kind === 'java' || kind === true) {
+    const java = require('./java-files')
+    java.validateJavaFiles(original)
+    java.validateJavaFiles(next)
+    validName = java.isJavaName
+    protectedFile = java.isJavaTest
+  } else if (kind === 'node') {
+    const node = require('./node-files')
+    node.validateNodeFiles(original)
+    node.validateNodeFiles(next)
+    validName = node.isNodeName
+    protectedFile = node.isNodeTest
+  } else if (kind !== 'python') throw Error('Unsupported recovery language.')
   if (names.length !== Object.keys(next).length ||
       new Set(names.map(n => n.toLowerCase())).size !== names.length ||
       names.some(n => !validName(n) || typeof original[n] !== 'string' || typeof next[n] !== 'string'))
     throw Error('Invalid tracked file set.')
   const edits = names.filter(n => original[n] !== next[n])
-  if (edits.length !== 1 || (policy ? policy.isJavaTest(edits[0]) : /^(test_|conftest\.py$)|_test\.py$/i.test(edits[0])))
+  if (edits.length !== 1 || protectedFile(edits[0]))
     throw Error('Expected exactly one changed source file outside the tests.')
   const name = edits[0], target = path.join(root, name)
   let restorePoint, state = 'ready'

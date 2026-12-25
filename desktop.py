@@ -203,7 +203,8 @@ class Desktop:
                   'Choose .py, .java, .js or .ts files, including a mix of languages.\n'
                   'Review changes with Scope or use Link Claude to track AI edits.\n'
                   'For recovery, record one language with its tests.\n'
-                  'Use test_*.py for Python or *Test.java for Java (JDK 17+).')
+                  'Use test_*.py for Python or *Test.java for Java (JDK 17+).\n'
+                  'Use *.test.js or *.test.ts with node:test (Node.js 22.18+).')
         self.timer = window.after(700, self.poll)
 
     def show(self, title, text, preview=False):
@@ -225,11 +226,25 @@ class Desktop:
         python_only = s.get('pythonOnly', False)
         java_only = s.get('javaOnly', False)
         java_ready = java_only and s.get('javaTestable', False)
-        recovery = python_only or java_ready
-        testable = active and (java_ready or (python_only and any(n.startswith('test_') for n in s['files'])))
+        node_language = s.get('nodeLanguage')
+        node_ready = bool(node_language and s.get('nodeTestable'))
+        recovery = python_only or java_ready or node_ready
+        testable = active and (java_ready or node_ready or
+                               (python_only and any(n.startswith('test_') for n in s['files'])))
         if s['events'] and not recovery:
-            note = ('Select Java sources and a *Test.java class with a main method in the default package.'
-                    if java_only else 'Review only. For tests and recovery, record Python or Java separately.')
+            if java_only:
+                note = 'Select Java sources and a *Test.java class with a main method in the default package.'
+            elif node_language:
+                ext = 'ts' if node_language == 'TypeScript' else 'js'
+                if len(s['files']) > 32:
+                    note = f'Select up to 32 {node_language} files, including the tests.'
+                elif any(n.lower().endswith('.spec.'+ext) for n in s['files']):
+                    note = f'Record without *.spec.{ext} files. Use *.test.{ext} files with node:test.'
+                else:
+                    note = (f'Select {node_language} source files and a *.test.{ext} file '
+                            'using node:test with assertions. Requires Node.js 22.18+.')
+            else:
+                note = 'Review only. For tests and recovery, record one language with its tests.'
             self.review_note.configure(text=note)
             self.recovery_bar.pack_forget()
             self.review_note.pack(fill='x')
@@ -296,7 +311,7 @@ class Desktop:
             self.status.configure(text='Recording   /   Claude hooks ready')
         self.subtitle.configure(text='   /   '.join(s['files']))
         counts = f"{len(s['events'])} checkpoints"
-        if s['pythonOnly'] or s.get('javaTestable'):
+        if s['pythonOnly'] or s.get('javaTestable') or s.get('nodeTestable'):
             counts += f"   ·   {len(s['runs'])} test runs"
         else:
             counts += f"   ·   {len(s['files'])} files"
@@ -379,8 +394,9 @@ class Desktop:
         label(w, Path(root).name, 15, INK, True).pack(fill='x')
         label(w, 'Select files in this folder (.py, .java, .js or .ts).\n'
                  'For recovery, choose one language with its tests.\n'
-                 'Python uses test_*.py. Java requires JDK 17+ and *Test.java\n'
-                 'classes with a main method and assertions in the default package.',
+                 'Python uses test_*.py. Java uses *Test.java with a main method\n'
+                 'and assertions in the default package (JDK 17+).\n'
+                 'Use *.test.js or *.test.ts with node:test (Node.js 22.18+).',
               10,MUTED,justify='left').pack(fill='x',pady=8)
         items = tk.Listbox(w,selectmode='multiple',height=9,width=62,exportselection=False,
                            relief='flat',bg=WHITE,fg=INK,font=(MONO,11),selectbackground=TEAL)
@@ -554,7 +570,15 @@ class Desktop:
         message = explanation[op]+'\n\n'+', '.join(s['files'])
         if op in ('apply','undo'):
             message += '\n\nSave all editor buffers first. CodeTwin cannot see unsaved changes. Reload the editor after this operation.'
-        if op!='undo' and s.get('javaOnly'):
+        if op!='undo' and s.get('nodeLanguage'):
+            language = s['nodeLanguage']
+            message += (f'\n\nCodeTwin will run your {language} files with node:test in temporary '
+                        'folders using Node.js 22.18+. Run only trusted code. Tests run with your '
+                        'account permissions and can access files outside those folders.')
+            if language=='TypeScript':
+                message += ('\n\nTypeScript requires erasable types and explicit .ts imports. '
+                            'Node.js removes types without type checking.')
+        elif op!='undo' and s.get('javaOnly'):
             message += ('\n\nCodeTwin will compile these files with JDK 17+ in temporary folders '
                         'and run each *Test.java main method with assertions enabled. '
                         'Run only trusted code. Java runs with your account permissions '

@@ -12,7 +12,7 @@ const { History } = require('./history')
 const { prepare } = require('./apply')
 const { run } = require('./worker')
 const engine = require('./engine')
-const {javaState,javaStrategy,runJava} = require('./java-support')
+const {capabilities,recoveryFor} = require('./recovery-support')
 const core = require('./core')
 const { summarize } = require('./incidents')
 const { connect } = require('./claude-skill/desktop-hooks/claude-channel')
@@ -68,7 +68,7 @@ function state(){
   const s=session
   return {start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
     claudeLinked:!!link,claudeScope:link?.scope,settings:link?.channel.settings,
-    ...javaState(s.events[0].files),files:Object.keys(s.events[0].files),pythonOnly:Object.keys(s.events[0].files).every(core.safeName),
+    ...capabilities(s.events[0].files),files:Object.keys(s.events[0].files),
     error:fault||recorder?.error||'',
     events:s.events.map(({id,segment,origin,at,reason,changed,claude})=>({id,segment,origin,at,reason,changed,claude})),
     canApply:!!pending&&pending.last===s.events.at(-1)&&s.state==='recording',
@@ -216,14 +216,8 @@ async function handle(q){
     return {groups:summarize(db.list().map(id=>{const {start,runs}=db.load(id);return {start,runs}}))}
   }
   need(s.state!=='paused','Resume before running checks.')
-  const {javaOnly,javaTestable}=javaState(last.files)
-  need(Object.keys(last.files).every(core.safeName)||javaOnly,
-    'For tests and recovery select only Python or only Java files. Use Scope to review mixed recordings.')
-  if(javaOnly){
-    need(q.op!=='exercise','Exercises require a Python-only recording.')
-    need(javaTestable,'Select Java sources and a *Test.java class with a main method.')
-  }
-  const execute=(files,token)=>javaOnly?runJava(files,token):run(files,python,token)
+  const {kind,execute,strategy}=recoveryFor(last.files,python)
+  if(q.op==='exercise')need(kind==='python','Exercises require a Python-only recording.')
   if(q.op==='undo'){
     need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
     fresh(last)
@@ -254,7 +248,7 @@ async function handle(q){
       const first=q.baseline??s.events.find(e=>e.segment===last.segment).id
       need(Number.isInteger(first)&&first>=0&&first<last.id,'Select a baseline before the most recent change.')
       const events=s.events.slice(first)
-      const r=await engine.search(events,f=>execute(f,active),()=>active.isCancellationRequested,python,javaOnly?javaStrategy:undefined)
+      const r=await engine.search(events,f=>execute(f,active),()=>active.isCancellationRequested,python,strategy)
       need(s.state!=='paused','Recording was interrupted. Review again after resuming.')
       fresh(last)
       if(r.files&&recorder&&s.state==='recording')pending={last,files:r.files,tests:r.tests}
@@ -266,7 +260,7 @@ async function handle(q){
       need(s.events.length<=118,'Start a new recording before applying.')
       const proposal=pending
       pending=undefined
-      const tx=prepare(root,last.files,proposal.files,storage,javaOnly)
+      const tx=prepare(root,last.files,proposal.files,storage,kind)
       link?.evidence.clear()
       writing=true
       let outcome

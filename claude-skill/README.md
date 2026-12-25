@@ -2,7 +2,7 @@
 
 [Download the skill](../releases/CodeTwin-Claude-Skill.zip) · [Command instructions](SKILL.md) · [Desktop hooks](desktop-hooks/)
 
-Use `/codetwin` to save checkpoints, spot changes outside a request, and preview a fix for a failing Python or Java test.
+Use `/codetwin` to save checkpoints, spot changes outside a request, and preview a fix for a failing Python, Java, JavaScript or TypeScript test.
 
 ## Try it
 
@@ -20,6 +20,8 @@ Use `/codetwin` to save checkpoints, spot changes outside a request, and preview
 | To forget this project's saved history | `/codetwin forget` |
 
 For Java, try `/codetwin start Pricing.java PricingTest.java` in a copy of the [sample project](../java-demo/). Use `/codetwin checkpoint` between edits. With your approval, `/codetwin recover` runs the tests and previews a repair. Java replay covers simple single-line returns and assignments in uniquely named methods.
+
+For [JavaScript](../js-demo/) or [TypeScript](../ts-demo/), use Node 22.18+ and standalone files. Run `/codetwin start pricing.ts pricing.test.ts` or the equivalent with `.js`. Save checkpoints between changes, then run `/codetwin recover` to preview a repair. Use top-level named `node:test` cases with assertions and explicit extensions on relative imports. TypeScript runs with types stripped. This checks runtime behavior only. The temporary copies do not include project packages or build configuration.
 
 For a mixed project, try `/codetwin start Pricing.java cart.js coupon.ts`. After an edit, run `/codetwin review Pricing.java:coupon` to check for changes outside that method. Java, JavaScript and TypeScript caller matches are estimates based on names.
 

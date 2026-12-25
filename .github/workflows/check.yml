@@ -53,6 +53,15 @@ jobs:
           node java-worker-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B java_recovery_test.py
+      - name: Verify JavaScript and TypeScript recovery in both packages
+        run: |
+          node node-replay-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node node-worker-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node node-recovery-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B node_recovery_test.py
       - name: Package extension
         run: |
           python package.py

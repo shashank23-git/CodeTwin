@@ -174,36 +174,82 @@ def check():
             assert ui.tools['preview']['state']=='normal'
             assert ui.tools['apply']['state']=='disabled'
             assert ui.tools['undo']['state']=='disabled'
-            with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask, \
-                    patch.object(ui,'request') as request:
-                for action in ('test','preview','apply'):
-                    if action=='apply':
-                        ui.result('preview',dict(diff='@@ Checkout.java',log=[],verified=True,
-                                  tests=['CheckoutTest'],canApply=True,reason='Verified'))
-                    assert ui.tools[action]['state']=='normal'
-                    ui.tools[action].invoke()
+
+            def decline_recovery(language, test_file):
+                with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask, \
+                        patch.object(ui,'request') as request:
+                    for action in ('test','preview','apply'):
+                        if action=='apply':
+                            ui.result('preview',dict(diff='@@ '+ui.current['files'][0],log=[],verified=True,
+                                      tests=[test_file],canApply=True,reason='Verified'))
+                        assert ui.tools[action]['state']=='normal'
+                        ui.tools[action].invoke()
+                        ask.assert_called_once()
+                        message = ask.call_args.args[1]
+                        assert ask.call_args.kwargs['default']=='no'
+                        assert test_file in message and 'account permissions' in message
+                        if language=='Java':
+                            assert 'JDK 17+' in message and 'assertions enabled' in message
+                        else:
+                            assert language in message and 'node:test' in message
+                            assert 'Node.js 22.18+' in message and 'JDK' not in message
+                            assert ('without type checking' in message)==(language=='TypeScript')
+                        assert 'Python' not in message
+                        ask.reset_mock()
+                    ui.current.update(canApply=False,canUndo=True)
+                    ui.enable()
+                    assert ui.tools['undo']['state']=='normal'
+                    ui.tools['undo'].invoke()
                     ask.assert_called_once()
-                    message = ask.call_args.args[1]
-                    assert ask.call_args.kwargs['default']=='no'
-                    assert 'JDK 17+' in message and 'assertions enabled' in message
-                    assert 'account permissions' in message and 'CheckoutTest.java' in message
-                    assert 'Python' not in message
-                    ask.reset_mock()
-                ui.current.update(canApply=False,canUndo=True)
-                ui.enable()
-                assert ui.tools['undo']['state']=='normal'
-                ui.tools['undo'].invoke()
-                ask.assert_called_once()
-                assert 'Restore' in ask.call_args.args[1] and 'compile' not in ask.call_args.args[1]
-                request.assert_not_called()
+                    assert 'Restore' in ask.call_args.args[1] and 'compile' not in ask.call_args.args[1]
+                    assert 'node:test' not in ask.call_args.args[1]
+                    request.assert_not_called()
+                ui.tools['stop'].invoke()
+                wait(lambda: ui.current['state']=='stopped')
+                assert ui.tools['undo']['state']=='disabled'
+
+            decline_recovery('Java','CheckoutTest.java')
+            for language,ext in [('JavaScript','js'),('TypeScript','ts')]:
+                name, test_file = f'order.{ext}', f'order.test.{ext}'
+                source = 'export function total() { return 500; }\n'
+                (mixed/name).write_text(source, encoding='utf8')
+                (mixed/test_file).write_text(
+                    "import test from 'node:test'\nimport assert from 'node:assert/strict'\n"
+                    f"import {{total}} from './{name}'\n"
+                    "test('checkout', () => assert.equal(total(), 500))\n", encoding='utf8')
+                ui.request('start', root=str(mixed), names=[name])
+                wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+                assert ui.current['nodeLanguage']==language and not ui.current['nodeTestable']
+                assert ui.review_note.winfo_ismapped() and f'*.test.{ext}' in ui.review_note['text']
+                assert ui.tools['test']['state']=='disabled'
+                ui.tools['stop'].invoke()
+                wait(lambda: ui.current['state']=='stopped')
+                ui.request('start', root=str(mixed), names=[name,test_file])
+                wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+                assert ui.current['nodeLanguage']==language and ui.current['nodeTestable']
+                assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
+                assert ui.tools['test']['state']=='normal' and ui.tools['exercise']['state']=='disabled'
+                assert ui.tools['preview']['state']=='disabled'
+                (mixed/name).write_text(source.replace('500','540'), encoding='utf8')
+                wait(lambda: '@@ '+name in ui.body.get('1.0','end') and not ui.client.pending)
+                assert ui.tools['preview']['state']=='normal'
+                assert ui.tools['apply']['state']=='disabled' and ui.tools['undo']['state']=='disabled'
+                decline_recovery(language,test_file)
+
+            # Both languages have tests, but combining them still permits review only.
+            ui.request('start', root=str(mixed),
+                       names=['order.js','order.test.js','order.ts','order.test.ts'])
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            assert not ui.current['nodeTestable'] and ui.review_note.winfo_ismapped()
+            assert ui.tools['test']['state']=='disabled' and not ui.recovery_bar.winfo_ismapped()
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
-            assert ui.tools['undo']['state']=='disabled'
+
             ui.demo()
             wait(lambda: ui.current.get('example') and not ui.client.pending)
             assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
             assert ui.tools['preview']['state']=='normal'
-            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope and Java consent.')
+            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope, Java, JS and TS consent.')
         finally:
             ui.shutdown()
 
