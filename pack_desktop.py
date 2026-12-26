@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "releases" / "CodeTwin-Desktop.zip"
 FILES = (
     "Start-CodeTwin.cmd", "Start-CodeTwin.command",
-    "desktop.py", "desktop-backend.js", "desktop-recorder.js",
+    "desktop.py", "desktop-backend.js", "desktop-recorder.js", "live-review.js",
     "npm-project.js", "framework-worker.js",
     "recovery-support.js", "node-files.js", "node-worker.js", "node-replay.js",
     "java-files.js", "java-support.js", "java-worker.js", "java-replay.js",

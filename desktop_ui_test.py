@@ -81,6 +81,26 @@ def check():
                 return find(win, lambda widget: isinstance(widget, desktop.tk.Button)
                             and widget['text'] == name)
 
+            def live_at(point, status):
+                live = ui.current.get('live') or {}
+                return live.get('point')==point and live.get('status')==status
+
+            # Rejecting the prompt must leave live checks off.
+            ui.tools['live'].invoke()
+            with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask:
+                button_named('Watch project tests').invoke()
+                assert ask.call_args.kwargs['default']=='no'
+                assert 'future saves' in ask.call_args.args[1]
+                assert 'account permissions' in ask.call_args.args[1]
+                assert not ui.busy and not ui.current.get('live')
+            with patch.object(desktop.messagebox,'askyesno',return_value=True):
+                button_named('Watch project tests').invoke()
+            wait(lambda: live_at(1, 'failed') and ui.live_panel.winfo_ismapped())
+            assert ui.current['live']['failed'] and not ui.live_trace.winfo_ismapped()
+            ui.tools['live'].invoke()
+            wait(lambda: not ui.current.get('live') and not ui.client.pending)
+            assert not ui.live_panel.winfo_ismapped()
+
             assert ui.tools['claude']['state']=='normal'
             ui.tools['claude'].invoke()
             field = find(win, lambda widget: isinstance(widget,desktop.ttk.Combobox))
@@ -106,6 +126,46 @@ def check():
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
             assert not settings.exists() and not ui.current['claudeLinked']
+            ui.tools['stop'].invoke()
+            wait(lambda: ui.current['state']=='stopped')
+
+            student = folder / 'exercises' / 'student.py'
+            ui.request('start',root=str(student.parent),names=[student.name])
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            ui.tools['live'].invoke()
+            assert not button_named('Watch project tests')
+            with patch.object(desktop.messagebox,'askyesno',return_value=True):
+                button_named('Watch second_largest(nums)').invoke()
+            wait(lambda: live_at(0, 'failed') and ui.live_hint.winfo_ismapped())
+            first, second = ui.current['live']['hints']
+            assert first not in ui.live_text.get('1.0','end')
+            ui.live_hint.invoke()
+            assert first in ui.live_text.get('1.0','end')
+            assert second not in ui.live_text.get('1.0','end')
+            ui.live_hint.invoke()
+            assert second in ui.live_text.get('1.0','end')
+            ui.live_trace.invoke()
+            button_named('Close').invoke()
+            student.write_bytes(student.read_bytes()+b'\n# another attempt\n')
+            wait(lambda: live_at(1, 'failed'))
+            assert ui.hints_seen==0 and first not in ui.live_text.get('1.0','end')
+            ui.events.selection_clear(0,'end')
+            ui.events.selection_set(1)
+            ui.select()
+            wait(lambda: ui.point()['id']==0 and not ui.client.pending)
+            previous = ui.body.get('1.0','end')
+            student.write_text('def second_largest(nums):\n    values = sorted(set(nums))\n'
+                               '    return values[-2] if len(values) >= 2 else None\n',encoding='utf8')
+            wait(lambda: live_at(2, 'passed') and not ui.client.pending)
+            assert ui.point()['id']==0 and previous==ui.body.get('1.0','end')
+            assert not ui.live_hint.winfo_ismapped() and not ui.live_trace.winfo_ismapped()
+            ui.tools['pause'].invoke()
+            wait(lambda: ui.current['state']=='paused')
+            assert not ui.current.get('live') and not ui.live_panel.winfo_ismapped()
+            with patch.object(desktop.messagebox,'askyesno',return_value=True):
+                ui.tools['pause'].invoke()
+            wait(lambda: ui.current['state']=='recording')
+            assert not ui.current.get('live')
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
 
@@ -140,7 +200,7 @@ def check():
                 wait(lambda: '@@ '+name in ui.body.get('1.0','end'))
                 diff = ui.body.get('1.0','end')
                 assert '- '+source.strip() in diff and '+ '+updated.strip() in diff
-            for action in ('test','exercise','preview','apply','undo'):
+            for action in ('test','exercise','preview','apply','undo','live'):
                 assert ui.tools[action]['state']=='disabled', action
             for action in ('scope','label','claude','checkpoint'):
                 assert ui.tools[action]['state']=='normal', action

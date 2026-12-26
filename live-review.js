@@ -1,0 +1,167 @@
+'use strict'
+// Only the current recording holds this state. Exercise data, consent and
+// traces never go to the history store. Completed project checks use runs.
+const core = require('./core')
+const {isJavaTest} = require('./java-files')
+const {isNodeTest} = require('./node-files')
+const isTest = n => core.isTest(n) || isJavaTest(n) || isNodeTest(n)
+const empty = {hints:[],trace:[],failed:[],streak:0}
+
+function comparisonHint(before,after,names) {
+  for (const name of names) {
+    const left=before[name].split('\n'), right=after[name].split('\n')
+    if (left.length!==right.length) continue
+    for (let i=0;i<left.length;i++) {
+      if (left[i]===right[i] || left[i].length>1024 || right[i].length>1024) continue
+      const token=/([<>]=?)\s*(-?\d+(?:\.\d+)?)\b/
+      const a=left[i].match(token), b=right[i].match(token)
+      if (!a||!b||a[1]===b[1]||a[1][0]!==b[1][0]||a[2]!==b[2]) continue
+      if (left[i].replace(token,'')!==right[i].replace(token,'')) continue
+      return name+':'+(i+1)+' changed from '+a[1]+' '+a[2]+' to '+b[1]+' '+b[2]+
+        '. What should happen exactly at '+b[2]+'?'
+    }
+  }
+}
+
+function projectFeedback(point,result,previous) {
+  const {status,failed,tests}=result
+  if (!['pass','fail'].includes(status)||!Array.isArray(tests)||!tests.length||
+      !Array.isArray(failed)||failed.some(n=>!tests.includes(n))||
+      (status==='pass')!==(!failed.length))
+    return {...empty,status:'incomplete',message:result.message||'The test run was incomplete.'}
+  if (!failed.length) return {...empty,status:'passed',
+    message:tests.length+(tests.length===1?' test passed.':' tests passed.')}
+
+  const base=previous?.point
+  const edits=base ? Object.keys(point.files).filter(n=>point.files[n]!==base.files[n]) : []
+  const testsChanged=edits.some(isTest) || (base &&
+    (tests.length!==previous.result.tests.length || tests.some(n=>!previous.result.tests.includes(n))))
+  const newFailure=base && !testsChanged && failed.find(name=>
+    previous.result.tests.includes(name) && !previous.result.failed.includes(name))
+  const first=newFailure||failed[0]
+  const label=newFailure?'Passed at #'+base.id+', failing now':'Failing'
+  const message=label+' · '+first+(failed.length>1?' (+'+(failed.length-1)+' more)':'')
+  const hints=[]
+  if (testsChanged) hints.push('Tests changed since #'+base.id+'. Check the new expectations before blaming a source edit.')
+  const sources=edits.filter(n=>!isTest(n))
+  if (sources.length && !testsChanged) {
+    const clue=comparisonHint(base.files,point.files,sources)
+    hints.push(clue||'Compare '+sources.slice(0,3).join(', ')+' with checkpoint #'+base.id+
+      '. Which changed branch does this test exercise?')
+  }
+  if (!hints.length) hints.push('Run this case with the smallest input that still fails. What did the test expect?')
+  if (hints.length<2) hints.push(newFailure?
+    'Preview recovery to test a repair in temporary copies. Check the diff before applying it.':
+    'Compare with a checkpoint where this same test passed. Did the input, output or expectation change?')
+  return {...empty,status:'failed',message,hints,failed:[...failed],
+    streak:!testsChanged&&previous?.view.primary===first?previous.view.streak+1:1,primary:first}
+}
+
+function exerciseFeedback(result,previous) {
+  const {message,task,category}=result
+  if (result.passed===true) return {...empty,status:'passed',message}
+  if (result.passed!==false) return {...empty,status:'incomplete',message}
+  const repeated=previous?.result.category===category && previous.result.input===result.input
+  return {...empty,status:'failed',message,task,hints:result.hints||[],trace:result.trace||[],
+    streak:repeated?previous.view.streak+1:1}
+}
+
+class LiveReview {
+  constructor(makeToken,store) {
+    this.makeToken=makeToken
+    this.store=store
+    this.view=null
+  }
+  start(recorder,options,execute) {
+    this.stop()
+    this.recorder=recorder
+    this.options=options
+    this.execute=execute
+    this.sync()
+  }
+  stop() {
+    this.active?.cancel()
+    this.recorder=this.previous=this.point=this.options=this.execute=undefined
+    this.view=null
+  }
+  // Manual checks take priority. Wait for cancelled workers to clean up
+  // before starting a different process, including after a quick restart.
+  interrupt() {
+    if (this.active) {
+      this.active.cancel()
+      this.point=undefined
+    }
+    return this.running
+  }
+  sync() {
+    if (!this.recorder) return
+    const session=this.recorder.session
+    if (session.state!=='recording') return this.stop()
+    const point=session.events.at(-1)
+    if (this.point===point && !this.recorder.pending) return
+    this.active?.cancel()
+    this.point=this.recorder.pending ? undefined : point
+    this.due=Date.now()+700
+    this.view={...this.options,...empty,status:'waiting',point:point.id,message:'Waiting for a stable save.'}
+    if (!this.point||!this.previous) return
+    // Unrelated saves in an exercise recording and identical manual captures
+    // should not re-run the same code or inflate a student's attempt count.
+    const old=this.previous.point
+    const names=this.options.mode==='exercise'?[this.options.name]:Object.keys(point.files)
+    if (names.every(name=>old.files[name]===point.files[name])) this.view={...this.previous.view,point:point.id}
+  }
+  tick(busy) {
+    this.sync()
+    const point=this.point
+    if (!point||busy||this.running||this.view.status!=='waiting'||Date.now()<this.due) return
+    const token=this.active=this.makeToken()
+    this.view={...this.view,status:'checking',message:'Checking the saved copy…'}
+    this.running=this.check(point,token).finally(()=>{
+      this.active=undefined
+      this.running=undefined
+    })
+  }
+  current(point,token) {
+    if (token.isCancellationRequested||this.point!==point||!this.recorder) return false
+    const {session}=this.recorder
+    if (session.state!=='recording'||point!==session.events.at(-1)) return false
+    // A save may arrive between the two watcher polls or while tests run.
+    let disk
+    try {disk=this.recorder.read()} catch {return false}
+    return Object.keys(point.files).every(n=>disk[n]===point.files[n])
+  }
+  // A manual run or verified repair can satisfy the outstanding live check.
+  accept(point,result,manual=false) {
+    const project=this.options?.mode==='tests'
+    if (manual) {
+      if (!project) return
+      this.sync()
+      if (point!==this.point) return
+    }
+    const previous=this.previous
+    const feedback=project?projectFeedback(point,result,previous):exerciseFeedback(result,previous)
+    if (manual && previous?.point===point && feedback.primary && feedback.primary===previous.view.primary)
+      feedback.streak=previous.view.streak
+    if (feedback.status!=='incomplete' && project && !manual) this.store(point,result)
+    this.view={...this.options,point:point.id,...feedback}
+    if (feedback.status!=='incomplete') this.previous={point,result,view:this.view}
+  }
+  async check(point,token) {
+    try {
+      if (!this.current(point,token)) return
+      const result=await this.execute(point.files,token)
+      if (!this.current(point,token)) return
+      this.accept(point,result)
+    } catch (err) {
+      if (this.current(point,token)) this.view={...this.options,...empty,point:point.id,status:'incomplete',
+        message:String(err.message||'Check failed.').slice(0,360)}
+    } finally {
+      if (!token.isCancellationRequested&&this.view?.status==='checking') {
+        this.point=undefined
+        this.sync()
+      }
+    }
+  }
+}
+
+module.exports={LiveReview,projectFeedback,exerciseFeedback}

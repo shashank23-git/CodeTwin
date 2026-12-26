@@ -6,6 +6,7 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { createHash } = require('node:crypto')
 const { scopeReport } = require('./scope-report')
+const { LiveReview } = require('./live-review')
 const { Recorder, listFiles } = require('./desktop-recorder')
 const { checkedScope } = require('./source-files')
 const { History } = require('./history')
@@ -24,6 +25,7 @@ const need = (test, message) => { if (!test) throw Error(message) }
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b)
 let recorder, session, root, pending, undo, storage, job, writing=false, fault=''
 let link, connecting=false, closed=false
+const live=new LiveReview(token,recordResult)
 function disconnect(){
   const old=link
   link=undefined
@@ -54,6 +56,7 @@ function receive(owner,event){
     disconnect()
   }finally{
     if(session.state!=='recording')disconnect()
+    live.sync()
   }
 }
 function project(folder) {
@@ -65,9 +68,10 @@ function project(folder) {
   return {real,dir,history:new History(dir)}
 }
 function state(){
-  if(!session)return {state:'idle',events:[]}
+  live.sync()
+  if(!session)return {state:'idle',events:[],live:null}
   const s=session
-  return {start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
+  return {live:live.view,start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
     claudeLinked:!!link,claudeScope:link?.scope,settings:link?.channel.settings,
     ...capabilities(s.events[0].files,s.runner),files:Object.keys(s.events[0].files),
     error:fault||recorder?.error||'',
@@ -89,7 +93,10 @@ function poll(){
     pending=undefined
     fault=e.message
     core.pause(session)
-  }finally{if(session.state!=='recording')disconnect()}
+  }finally{
+    if(session.state!=='recording')disconnect()
+    live.tick(job||writing||connecting||closed)
+  }
 }
 function diff(a,b){
   const lines=[]
@@ -132,6 +139,7 @@ async function handle(q){
   }
   if(['start','open','demo','delete'].includes(q.op)){
     need(!session||session.state==='stopped','Stop the current recording first.')
+    live.stop()
     if(q.op==='demo'){
       recorder=root=storage=undefined
       session=require('./example').checkout(require('./fixture.json'),q.kind||'overlap')
@@ -162,6 +170,30 @@ async function handle(q){
   }
   need(session,'Select a project first.')
   const s=session
+  if(q.op==='liveStop'){
+    live.stop()
+    return state()
+  }
+  if(q.op==='liveStart'){
+    need(q.approved===true,'Approve automatic execution for this recording first.')
+    need(recorder&&s.state==='recording','Start a recording first.')
+    need(!live.view,'Stop the previous live review first.')
+    need(['tests','exercise'].includes(q.mode),'Select a live review mode.')
+    const last=s.events.at(-1)
+    fresh(last)
+    const {kind,execute}=recoveryFor(last.files,python,root,s)
+    if(q.mode==='exercise'){
+      need(kind==='python'&&typeof q.name==='string'&&core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked Python exercise file.')
+      need(['two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
+      live.start(recorder,{mode:q.mode,name:q.name,task:q.task},
+        (files,t)=>run({'student.py':files[q.name]},python,t,q.task))
+    }else{
+      need(kind!=='python'||Object.keys(last.files).some(core.isTest),'Select Python tests with the source files.')
+      verifyProject(root,s)
+      live.start(recorder,{mode:'tests'},execute)
+    }
+    return state()
+  }
   if(q.op==='claudeDisconnect'){
     disconnect()
     return state()
@@ -186,7 +218,7 @@ async function handle(q){
     if(q.op==='resume')need(s.state==='paused','Pause the recording first.')
     if(q.op==='checkpoint')need(s.state==='recording','Resume first.')
     pending=undefined;fault=''
-    if(q.op!=='checkpoint')disconnect()
+    if(q.op!=='checkpoint'){live.stop();disconnect()}
     try{recorder[q.op==='checkpoint'?'manual':q.op]()}
     finally{if(s.state!=='recording')disconnect()}
     return state()
@@ -220,19 +252,20 @@ async function handle(q){
   need(s.state!=='paused','Resume before running checks.')
   const {kind,execute,strategy}=recoveryFor(last.files,python,root,s)
   if(q.op==='exercise')need(kind==='python','Exercises require a Python-only recording.')
-  if(q.op==='undo'){
-    need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
-    fresh(last)
-    link?.evidence.clear()
-    undo.undo()
-    undo=pending=undefined
-    core.capture(s,recorder.read(),'Undo recovery',Date.now(),true)
-    recorder.save()
-    return state()
-  }
   const active=job=token()
   try{
+    await live.interrupt()
+    if(active.isCancellationRequested||closed)throw Error('Cancelled')
     fresh(last)
+    if(q.op==='undo'){
+      need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
+      link?.evidence.clear()
+      undo.undo()
+      undo=pending=undefined
+      core.capture(s,recorder.read(),'Undo recovery',Date.now(),true)
+      recorder.save()
+      return state()
+    }
     if(q.op==='exercise'){
       need(core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked exercise file.')
       need(['two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
@@ -242,7 +275,9 @@ async function handle(q){
     }
     if(q.op==='test'){
       const r=await execute(last.files,active)
+      fresh(last)
       recordResult(last,r)
+      live.accept(last,r,true)
       return {...r,checkpoint:last.id}
     }
     if(q.op==='preview'){
@@ -274,10 +309,11 @@ async function handle(q){
       undo=tx
       const point=core.capture(s,proposal.files,'Verified recovery',Date.now(),true)
       recordResult(point,outcome)
+      live.accept(point,outcome,true)
       return {...state(),backup:tx.restorePoint}
     }
     throw Error('Unknown action.')
-  }finally{job=undefined;writing=false}
+  }finally{job=undefined;writing=false;live.sync()}
 }
 const timer=setInterval(poll,500)
 const input=readline.createInterface({input:process.stdin,crlfDelay:Infinity})
@@ -291,6 +327,7 @@ input.on('line',async line=>{
 })
 input.on('close',()=>{
   closed=true
+  live.stop()
   disconnect()
   clearInterval(timer)
   if(!writing)job?.cancel()

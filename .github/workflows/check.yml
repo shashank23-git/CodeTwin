@@ -44,6 +44,11 @@ jobs:
           node source-scope-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node language-desktop-test.js
+      - name: Verify opt-in live review, hints and stale checks
+        run: |
+          node live-review-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node live-desktop-test.js
       - name: Test the extracted desktop application
         run: |
           python -B pack_desktop.py

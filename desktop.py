@@ -137,7 +137,24 @@ class Desktop:
         side = box(window, '#e7eef5', width=263)
         side.pack(side='left', fill='y')
         side.pack_propagate(False)
-        label(side, 'CHECKPOINTS', 10, MUTED, True).pack(fill='x', padx=17, pady=(22, 12))
+        self.tools['live'] = button(side, 'Live review', self.live_review, TEAL, WHITE)
+        self.tools['live'].pack(fill='x', padx=14, pady=(14, 6))
+        self.live_panel = box(side, WHITE)
+        self.live_status = label(self.live_panel, '', 10, TEAL, True)
+        self.live_status.pack(fill='x', padx=10, pady=(8, 4))
+        feedback = box(self.live_panel)
+        feedback.pack(fill='x', pady=(0, 6))
+        self.live_text = tk.Text(feedback, height=6, width=12, wrap='word', state='disabled',
+            fg=INK, bg=WHITE, bd=0, highlightthickness=0, padx=10, font=(FONT, 10))
+        scroll = ttk.Scrollbar(feedback, command=self.live_text.yview)
+        scroll.pack(side='right', fill='y')
+        self.live_text.configure(yscrollcommand=scroll.set)
+        self.live_text.pack(fill='x', expand=True)
+        self.live_hint = button(self.live_panel, 'Hint', self.next_hint, RAIL, WHITE)
+        self.live_trace = button(self.live_panel, 'Trace', self.show_trace, BG)
+        self.hints_seen = 0
+        self.checkpoint_title = label(side, 'CHECKPOINTS', 10, MUTED, True)
+        self.checkpoint_title.pack(fill='x', padx=17, pady=(12, 10))
         self.side_info = label(side, 'Only selected files are tracked.', 9, MUTED)
         self.side_info.pack(side='bottom', fill='x', padx=16, pady=15)
         self.events = tk.Listbox(side, bg=side['bg'], fg=INK, font=(FONT, 10),
@@ -263,9 +280,11 @@ class Desktop:
             reject=recovery and self.showing_preview,
             undo=recovery and recording and s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
             scope=active and len(s['events'])>1,label=recording,exercise=active and python_only,
+            live=recording and (testable or python_only or s.get('live')),
             incidents=bool(s.get('root')),claude=recording)
         for key, control in self.tools.items():
             control.configure(state='normal' if not self.busy and allowed[key] else 'disabled')
+        self.tools['live'].configure(text='Stop live review' if s.get('live') else 'Live review')
         self.tools['pause'].configure(text='Resume' if paused else 'Pause')
         self.tools['claude'].configure(text='Claude link' if s.get('claudeLinked') else 'Link Claude',
                                        fg=LIME if s.get('claudeLinked') else WHITE)
@@ -301,8 +320,16 @@ class Desktop:
 
     def update(self, s):
         previous = self.current
+        selection = self.events.curselection()
+        # Follow new saves only while the newest checkpoint is selected.
+        pinned = (self.point() if selection and selection[0] > 0 and
+                  previous.get('start') == s.get('start') and previous.get('root') == s.get('root')
+                  else None)
         self.current = s
         self.enable()
+        if previous.get('live') != s.get('live'):
+            self.hints_seen = 0
+            self.display_live()
         if not s['events']:
             self.status.configure(text='Ready')
             self.events.delete(0,'end')
@@ -335,8 +362,11 @@ class Desktop:
             self.events.delete(0,'end')
             for e in reversed(s['events']):
                 self.events.insert('end',f"  #{e['id']:02}    {stamp(e['at'])}    {e['origin']}")
-            self.events.selection_set(0)
-            self.select()
+            index = len(s['events']) - 1 - pinned['id'] if pinned else 0
+            self.events.selection_set(index)
+            self.events.see(index)
+            if pinned != self.point():
+                self.select()
         elif previous['state']!=s['state'] and self.showing_preview:
             self.dismiss()
 
@@ -610,6 +640,86 @@ class Desktop:
                     lines.append(f"PASS   {stamp(g['resolved']['start'],True)}   #{g['resolved']['checkpoint']}")
             self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures in saved test runs.')
         self.request('incidents',results,approved=True)
+
+    def live_review(self):
+        if self.current.get('live'):
+            self.request('liveStop')
+            return
+        w = self.dialog('Live review')
+        label(w, 'Check now and after every save', 12, INK, True).pack(fill='x', pady=8)
+
+        def start(mode, **options):
+            target = (options['name']+' / '+options['task'] if mode=='exercise'
+                      else 'Project tests / '+RUNNERS.get(self.current.get('runner'), 'Built-in'))
+            warning = (target+'\n'+self.current['root']+'\n\n'
+                       'Run only trusted code. CodeTwin will run the selected code now and on '
+                       'future saves, including AI edits. Code and dependencies run with your '
+                       'account permissions and can access files outside the project.\n\n'
+                       'Pausing or stopping turns off live review. Resume requires separate '
+                       'approval to turn it back on.')
+            if messagebox.askyesno('Enable live review?', warning, parent=w, default='no'):
+                w.destroy()
+                self.request('liveStart', approved=True, mode=mode, **options)
+
+        if self.tools['test']['state']=='normal':
+            button(w, 'Watch project tests', lambda:start('tests'), TEAL, WHITE).pack(fill='x', pady=6)
+        if self.current['pythonOnly']:
+            label(w, 'Choose the Python file defining one of these functions.', 10, MUTED).pack(
+                fill='x', pady=(12, 4))
+            files = ttk.Combobox(w, values=self.current['files'], state='readonly', width=42)
+            files.pack(fill='x', pady=6)
+            files.current(0)
+            for task, args in [('two_sum','nums, target'), ('second_largest','nums')]:
+                button(w, f'Watch {task}({args})',
+                       lambda t=task:start('exercise', name=files.get(), task=t)).pack(fill='x', pady=3)
+        button(w, 'Cancel', w.destroy, BG).pack(pady=(8, 0))
+
+    def display_live(self):
+        live = self.current.get('live')
+        self.live_hint.pack_forget()
+        self.live_trace.pack_forget()
+        if not live:
+            self.live_panel.pack_forget()
+            return
+        self.live_panel.pack(before=self.checkpoint_title, fill='x', padx=14)
+        failed = live['status']=='failed'
+        self.live_status.configure(text=f"#{live['point']}   /   {live['status'].capitalize()}",
+            fg='#a02d3e' if failed else TEAL if live['status']=='passed' else MUTED)
+        lines = [live['message']]
+        if live['streak'] > 1:
+            lines.append(f"Repeated on {live['streak']} checks.")
+        if len(live['failed']) > 1:
+            lines.extend(live['failed'])
+        if failed:
+            lines.extend(f'\nHint {n}   {hint}' for n,hint in enumerate(live['hints'][:self.hints_seen],1))
+            if self.hints_seen < len(live['hints']):
+                self.live_hint.configure(text='Next hint' if self.hints_seen else 'Hint')
+                self.live_hint.pack(side='left', padx=8, pady=(0,8))
+            if live['trace']:
+                self.live_trace.pack(side='left', padx=8, pady=(0,8))
+        self.live_text.configure(state='normal')
+        self.live_text.delete('1.0', 'end')
+        self.live_text.insert('end', '\n'.join(lines))
+        self.live_text.yview('end' if self.hints_seen else '1.0')
+        self.live_text.configure(state='disabled')
+
+    def next_hint(self):
+        self.hints_seen += 1
+        self.display_live()
+
+    def show_trace(self):
+        live = self.current['live']
+        w = self.dialog('Exercise trace')
+        label(w, f"#{live['point']}   /   {live['name']}   /   {live['task']}", 11, INK, True).pack(
+            fill='x', pady=6)
+        button(w, 'Close', w.destroy).pack(side='bottom', pady=8)
+        output = tk.Text(w, height=18, width=68, wrap='word', font=(MONO, 10), fg=INK, bg=WHITE)
+        scroll = ttk.Scrollbar(w, command=output.yview)
+        scroll.pack(side='right', fill='y')
+        output.configure(yscrollcommand=scroll.set)
+        output.pack(fill='both', expand=True)
+        output.insert('end', '\n'.join(live['trace']))
+        output.configure(state='disabled')
 
     def exercise(self):
         w = self.dialog('Check an exercise')
