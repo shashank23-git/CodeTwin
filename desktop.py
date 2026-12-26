@@ -651,9 +651,14 @@ class Desktop:
         def start(mode, **options):
             target = (options['name']+' / '+options['task'] if mode=='exercise'
                       else 'Project tests / '+RUNNERS.get(self.current.get('runner'), 'Built-in'))
+            action = 'CodeTwin will run the selected code now and on future saves, including AI edits.'
+            if options.get('task')=='auto':
+                target = options['name']+' / Auto-detect exercise'
+                action = ('CodeTwin will check this file now and on future saves, including AI edits. '
+                          'It will run the entire Python file when it recognizes an exercise. '
+                          'Changing exercises in this file needs no further approval.')
             warning = (target+'\n'+self.current['root']+'\n\n'
-                       'Run only trusted code. CodeTwin will run the selected code now and on '
-                       'future saves, including AI edits. Code and dependencies run with your '
+                       'Run only trusted code. '+action+' Code and dependencies run with your '
                        'account permissions and can access files outside the project.\n\n'
                        'Pausing or stopping turns off live review. Resume requires separate '
                        'approval to turn it back on.')
@@ -661,17 +666,11 @@ class Desktop:
                 w.destroy()
                 self.request('liveStart', approved=True, mode=mode, **options)
 
-        if self.tools['test']['state']=='normal':
-            button(w, 'Watch project tests', lambda:start('tests'), TEAL, WHITE).pack(fill='x', pady=6)
         if self.current['pythonOnly']:
-            label(w, 'Choose the Python file defining one of these functions.', 10, MUTED).pack(
-                fill='x', pady=(12, 4))
-            files = ttk.Combobox(w, values=self.current['files'], state='readonly', width=42)
-            files.pack(fill='x', pady=6)
-            files.current(0)
-            for task, args in [('two_sum','nums, target'), ('second_largest','nums')]:
-                button(w, f'Watch {task}({args})',
-                       lambda t=task:start('exercise', name=files.get(), task=t)).pack(fill='x', pady=3)
+            self.exercise_picker(w, lambda name,task:start('exercise', name=name, task=task), live=True)
+        if self.tools['test']['state']=='normal':
+            color, text = (WHITE, INK) if self.current['pythonOnly'] else (TEAL, WHITE)
+            button(w, 'Watch project tests', lambda:start('tests'), color, text).pack(fill='x', pady=6)
         button(w, 'Cancel', w.destroy, BG).pack(pady=(8, 0))
 
     def display_live(self):
@@ -686,6 +685,10 @@ class Desktop:
         self.live_status.configure(text=f"#{live['point']}   /   {live['status'].capitalize()}",
             fg='#a02d3e' if failed else TEAL if live['status']=='passed' else MUTED)
         lines = [live['message']]
+        if live.get('detected'):
+            symbol = live.get('symbol') or live['detected']
+            task = live['detected'].replace('_', ' ').title()
+            lines.insert(0, 'Detected '+symbol+(' / '+task if symbol!=live['detected'] else ''))
         if live['streak'] > 1:
             lines.append(f"Repeated on {live['streak']} checks.")
         if len(live['failed']) > 1:
@@ -710,7 +713,8 @@ class Desktop:
     def show_trace(self):
         live = self.current['live']
         w = self.dialog('Exercise trace')
-        label(w, f"#{live['point']}   /   {live['name']}   /   {live['task']}", 11, INK, True).pack(
+        symbol = live.get('symbol') or live.get('detected') or live['task']
+        label(w, f"#{live['point']}   /   {live['name']}   /   {symbol}", 11, INK, True).pack(
             fill='x', pady=6)
         button(w, 'Close', w.destroy).pack(side='bottom', pady=8)
         output = tk.Text(w, height=18, width=68, wrap='word', font=(MONO, 10), fg=INK, bg=WHITE)
@@ -721,19 +725,40 @@ class Desktop:
         output.insert('end', '\n'.join(live['trace']))
         output.configure(state='disabled')
 
+    def exercise_picker(self, w, check, live=False):
+        label(w, 'Choose a self-contained Python file', 10, MUTED).pack(fill='x')
+        files = ttk.Combobox(w, values=self.current['files'], state='readonly', width=42)
+        files.pack(fill='x', pady=6)
+        files.current(0)
+        auto = button(w, 'Auto-detect exercise',
+                      lambda:check(files.get(), 'auto'), TEAL, WHITE)
+        auto.pack(fill='x', pady=4)
+        auto.focus_set()
+        label(w, 'Use one matching function or Solution method per file.\n'
+                 'Both snake_case and camelCase work.', 10, MUTED, justify='left').pack(
+            fill='x', pady=(6, 4))
+        guide = box(w, WHITE)
+        guide.pack(fill='x', pady=(0, 6))
+        signatures = ('second_largest(nums)', 'two_sum(nums, target)',
+                      'binary_search(nums, target)', 'valid_parentheses(s)',
+                      'is_palindrome(s)', 'max_subarray(nums)',
+                      'move_zeroes(nums)', 'contains_duplicate(nums)')
+        for i, signature in enumerate(signatures):
+            label(guide, signature, 9).grid(row=i//2, column=i%2, sticky='w', padx=10, pady=2)
+        label(w, 'Or choose a specific exercise', 10, MUTED).pack(fill='x')
+        for title, task, args in [('Two Sum','two_sum','nums, target'),
+                                  ('Second largest','second_largest','nums')]:
+            prefix = 'Watch ' if live else title+'   /   '
+            button(w, f'{prefix}{task}({args})',
+                   lambda t=task:check(files.get(), t)).pack(fill='x', pady=3)
+
     def exercise(self):
         w = self.dialog('Check an exercise')
-        label(w,'Choose a self-contained exercise file',11,INK,True).pack(fill='x',pady=8)
-        files = ttk.Combobox(w,values=self.current['files'],state='readonly',width=42)
-        files.pack(fill='x',pady=6)
-        files.current(0)
-        def check(task):
-            name = files.get()
+        def check(name, task):
             w.destroy()
-            self.run('exercise',name=name,task=task)
-        for title,task in [('Two Sum   /   two_sum(nums, target)','two_sum'),
-                           ('Second largest   /   second_largest(nums)','second_largest')]:
-            button(w,title,lambda t=task:check(t)).pack(fill='x',pady=4)
+            self.run('exercise', name=name, task=task)
+        self.exercise_picker(w, check)
+        button(w, 'Cancel', w.destroy, BG).pack(pady=(8, 0))
 
     def run(self, op, **extra):
         s = self.current
@@ -744,6 +769,9 @@ class Desktop:
           'apply':'Write the proposed change to disk and rerun tests. A restore point is saved before writing.',
           'undo':'Restore the previous file on disk if it still matches the last repair.'}
         message = explanation[op]+'\n\n'+', '.join(s['files'])
+        if op=='exercise' and extra.get('task')=='auto':
+            message = ('Auto-detect an exercise in '+extra['name']+' at the latest checkpoint. '
+                       'If recognized, the entire Python file will run once with your account permissions.')
         if op in ('apply','undo'):
             message += '\n\nSave all editor buffers first. CodeTwin cannot see unsaved changes. Reload the editor after this operation.'
         if op!='undo' and s.get('runner') in ('jest','vitest'):

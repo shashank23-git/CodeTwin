@@ -1,0 +1,166 @@
+"""Small deterministic counterexamples and feedback for guided Python exercises."""
+
+
+CASES = {
+    "binary_search": [
+        ([1, 3, 5, 7, 9], 7), ([2, 4, 6, 8], 2), ([2, 4, 6, 8], 8),
+        ([1, 3, 5], 4), ([5], 5), ([5], 2), ([], 3), ([-8, -4, -1, 0], -4),
+        ([0, 2, 2, 2, 4], 2), ([2, 3], 5),
+    ],
+    "valid_parentheses": [
+        ("()",), ("()[]{}",), ("{[()]}",), ("(]",), ("([)]",), (")(",),
+        ("(()",), ("[]]",), ("",), ("[{}([])]",),
+    ],
+    "is_palindrome": [
+        ("racecar",), ("hello",), ("abba",), ("Level",), ("a b a!",),
+        ("A man, a plan, a canal: Panama",), ("0P",), ("12,21",), (" .!",), ("",),
+    ],
+    "max_subarray": [
+        ([-2, 1, -3, 4, -1, 2, 1, -5, 4],), ([-4, -2, -7],), ([5],),
+        ([-8],), ([0, 0],), ([1, 2, 3],), ([5, -10, 6],), ([-3, 1, 2, 6],),
+        ([7, 2, -20],), ([4, -1, 4],),
+    ],
+    "move_zeroes": [
+        ([0, 1, 0, 3, 12],), ([1, 0, 0, -2, 4],), ([0, 0, 0],), ([3, 2, 1],),
+        ([],), ([0],), ([5],), ([2, 0, 2, 0, 1],), ([0, 0, 7],), ([4, 3, 0],),
+    ],
+    "contains_duplicate": [
+        ([1, 2, 3, 1],), ([1, 2, 3, 4],), ([4, 4],), ([],), ([-1],),
+        ([-2, 0, -2],), ([0, 1, 0],), ([3, 3, 3],), ([1, -1, 0],), ([5, 5, 3, 2],),
+    ],
+}
+
+
+def _expected(name, args):
+    data = args[0]
+    if name == "binary_search":
+        return [i for i, item in enumerate(data) if item == args[1]] or [-1]
+    if name == "valid_parentheses":
+        remaining = data
+        while remaining:
+            reduced = remaining.replace("()", "").replace("[]", "").replace("{}", "")
+            if reduced == remaining:
+                return False
+            remaining = reduced
+        return True
+    if name == "is_palindrome":
+        letters = "".join(c for c in data if c.isalnum()).casefold()
+        return letters == letters[::-1]
+    if name == "max_subarray":
+        # Exhaustive oracle for the small inputs, independent of student strategy.
+        return max(sum(data[i:j]) for i in range(len(data)) for j in range(i + 1, len(data) + 1))
+    if name == "move_zeroes":
+        return [v for v in data if v != 0] + [0] * data.count(0)
+    if name == "contains_duplicate":
+        return len(set(data)) < len(data)
+    raise ValueError("Unknown exercise")
+
+
+def _search_hints(nums, target, got):
+    if type(got) is not int:
+        return ("index_type", "What kind of result does the caller need?",
+                "Can a yes or no answer tell the caller where the target occurred?")
+    if not nums or target not in nums:
+        return ("missing_target", "Is the target present anywhere in this input?",
+                "What should the search report when no positions remain to check?")
+    if got == target:
+        return ("value_instead_of_index", "Did you return the target or its position?",
+                "Which zero-based position in the original list contains that value?")
+    if target in (nums[0], nums[-1]):
+        return ("search_boundary", "Did the search examine both ends of the list?",
+                "What happens when only one possible position remains?")
+    return ("search_interval", "Which positions can still contain the target after the first comparison?",
+            "Does each update keep the correct half and make progress?")
+
+
+def _bracket_hints(text, expected):
+    if not text:
+        return ("empty_brackets", "What remains unmatched in an empty string?",
+                "Can an empty sequence contain a mismatched pair?")
+    if text[0] in ")]}" or text.count(")") + text.count("]") + text.count("}") > len(text) / 2:
+        return ("unexpected_closer", "Which closing bracket has no opening partner?",
+                "What should happen if a closing bracket arrives before any opening bracket?")
+    if text.count("(") + text.count("[") + text.count("{") > len(text) / 2:
+        return ("unclosed_bracket", "Are any opening brackets still waiting at the end?",
+                "Is checking each closing bracket enough to validate the whole string?")
+    if not expected:
+        return ("bracket_order", "Do the matching brackets close in the right order?",
+                "Which opening bracket was most recently left unmatched at the first mismatch?")
+    return ("balanced_brackets", "Which pairs form complete groups here?",
+            "After an inner pair closes, which outer group is still waiting?")
+
+
+def _hints(name, args, got, after, expected):
+    data = args[0]
+    if name == "binary_search":
+        return _search_hints(data, args[1], got)
+    if name == "move_zeroes":
+        if got is not None:
+            return ("in_place_return", "Should this function return a list or change the supplied one?",
+                    "What should the caller receive as the return value after an in-place update?")
+        if len(after[0]) != len(data) or not all(type(x) is int for x in after[0]) or sorted(after[0]) != sorted(data):
+            return ("preserve_elements", "Did any number disappear or get duplicated?",
+                    "Which original value was first overwritten before it was kept?")
+        if [x for x in after[0] if x] != [x for x in data if x]:
+            return ("relative_order", "Did two nonzero values switch places?",
+                    "What order do the nonzero values have when you read the original list left to right?")
+        return ("zero_position", "Is there still a zero before a nonzero value in the original list?",
+                "After the call, can the caller see the changes in the same list object?")
+    if type(got) is not type(expected):
+        return ("return_type", "What type of result does this task require?",
+                "Does every path through your function return that type?")
+    if name == "valid_parentheses":
+        return _bracket_hints(data, expected)
+    if name == "is_palindrome":
+        if any(c.isdigit() for c in data):
+            return ("palindrome_digits", "Which digits belong in the comparison?",
+                    "Could ignoring numbers change the result for this input?")
+        if not any(c.isalnum() for c in data):
+            return ("empty_palindrome", "How many letters or digits remain here?",
+                    "Can there be a mismatch if there are no characters to compare?")
+        if any(not c.isalnum() for c in data):
+            return ("palindrome_punctuation", "Which punctuation or spaces appear in this input?",
+                    "What are the first and last characters that actually count?")
+        if data != data.casefold():
+            return ("palindrome_case", "Should uppercase and lowercase versions of a letter match?",
+                    "Which comparison changes if you ignore letter case?")
+        return ("mirror_positions", "Which characters are opposite each other?",
+                "Did the comparison reach every mirrored pair before returning?")
+    if name == "max_subarray":
+        if max(data) < 0:
+            return ("nonempty_range", "Can a nonempty range of negative numbers have a zero sum?",
+                    "Which single value gives the best starting candidate here?")
+        if got == sum(x for x in data if x > 0):
+            return ("contiguous_range", "Did your sum skip any elements between the two endpoints?",
+                    "Which negative values lie between the positive numbers you selected?")
+        return ("best_range", "Which running total was highest before the final element?",
+                "At each position, would starting a new range beat extending the previous one?")
+    if len(data) < 2:
+        return ("too_few_items", "How many positions are available in this list?",
+                "Can one position provide evidence of a repeat?")
+    if expected:
+        return ("duplicate_distance", "Do equal values have to be next to each other?",
+                "Did the first comparison decide the result before later values were checked?")
+    return ("distinct_positions", "Did you compare a position with itself?",
+            "Can you point to two different positions that contain exactly the same number?")
+
+
+def assess(name, args, got, after, error):
+    """Report a display answer and two progressive questions for the first failure."""
+    expected = _expected(name, args)
+    if name == "binary_search":
+        display = str(expected[0]) if len(expected) == 1 else f"any index in {expected}"
+        ok = type(got) is int and got in expected
+    elif name == "move_zeroes":
+        display = f"None with nums={expected}"
+        ok = (got is None and len(after[0]) == len(expected)
+              and all(type(x) is int for x in after[0]) and after[0] == expected)
+    else:
+        display = str(expected)
+        ok = type(got) is type(expected) and got == expected
+    if error is not None:
+        return (False, display, "runtime_error", f"Which operation raised {error} for this input?",
+                "At the last traced line, what assumption about the input might fail?")
+    if ok:
+        return True, display, "passed", "", ""
+    return False, display, *_hints(name, args, got, after, expected)

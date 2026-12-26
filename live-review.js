@@ -58,11 +58,14 @@ function projectFeedback(point,result,previous) {
 }
 
 function exerciseFeedback(result,previous) {
-  const {message,task,category}=result
-  if (result.passed===true) return {...empty,status:'passed',message}
-  if (result.passed!==false) return {...empty,status:'incomplete',message}
-  const repeated=previous?.result.category===category && previous.result.input===result.input
-  return {...empty,status:'failed',message,task,hints:result.hints||[],trace:result.trace||[],
+  const {message,task,category,detected,symbol}=result
+  const view={...empty,message,task,detected,symbol}
+  if (result.passed===true) return {...view,status:'passed'}
+  if (result.passed!==false) return {...view,status:'incomplete'}
+  const prior=previous?.result
+  const repeated=prior && prior.detected===detected && prior.symbol===symbol &&
+    prior.category===category && prior.input===result.input
+  return {...view,status:'failed',hints:result.hints||[],trace:result.trace||[],
     streak:repeated?previous.view.streak+1:1}
 }
 

@@ -96,6 +96,52 @@ async function test() {
     assert.equal((await send('open',{root,start:student.start})).live,null)
     await send('liveStart',exercise,true)
 
+    // A student can replace the problem in the same editor tab. Detect it
+    // from each saved copy without carrying over the prior attempt streak.
+    const binary = 'def binary_search(nums, target):\n    return -1\n'
+    const pair = 'class Solution:\n    def twoSum(self, nums, target):\n        return [0, 0]\n'
+    save('student.py',binary)
+    await send('start',{root,names:['student.py']})
+    await send('liveStart',{...exercise,task:'auto'})
+    let point = 0
+    async function autoResult(status,body) {
+      if (body !== undefined) save('student.py',body)
+      const {live,runs} = await result(status,point++)
+      assert.equal(live.task,'auto')
+      assert.deepEqual(runs,[],'Automatic exercises must not be recorded as project tests')
+      return live
+    }
+    const search = await autoResult('failed')
+    assert.equal(search.detected,'binary_search')
+    assert.equal(search.symbol,'binary_search')
+    assert.equal(search.streak,1)
+    const retry = await autoResult('failed',binary.replace('return -1','return -1 + 0'))
+    assert.equal(retry.streak,2)
+    const switched = await autoResult('failed',pair)
+    assert.equal(switched.detected,'two_sum')
+    assert.equal(switched.symbol,'Solution.twoSum')
+    assert.equal(switched.streak,1)
+    assert.ok(switched.trace.length)
+
+    // Ambiguous or unfinished code must be rejected before module execution.
+    const sentinel = 'from pathlib import Path\nPath('+JSON.stringify(marker)+').write_text("unexpected")\n'
+    for (const body of [
+      binary + right,
+      'def unknown(nums):\n    return len(nums)\n',
+      'def binary_search(nums, target):\n',
+      'def binary_search(nums):\n    return -1\n'
+    ]) {
+      const skipped = await autoResult('incomplete',sentinel + body)
+      assert.deepEqual(executions(),[],'Executed an unrecognized exercise: '+body)
+      assert.deepEqual(skipped.trace,[])
+      assert.deepEqual(skipped.hints,[])
+      assert.equal(skipped.streak,0)
+    }
+    const recognized = await autoResult('passed',right)
+    assert.equal(recognized.detected,'second_largest')
+    assert.equal(recognized.streak,0)
+    assert.deepEqual((await send('stop')).runs,[])
+
     // Use the shipped checkout example. Two unfinished features already fail
     // on the baseline, but the delivery boundary specifically used to pass.
     const demo = ['checkout.py','pricing.py','test_checkout.py']

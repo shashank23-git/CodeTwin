@@ -1,0 +1,84 @@
+import copy
+import unittest
+
+from exercise_cases import CASES, assess
+
+
+class ExerciseCasesTest(unittest.TestCase):
+    def test_all_example_answers(self):
+        answers = {
+            "binary_search": [3, 0, 3, -1, 0, -1, -1, 1, 3, -1],
+            "valid_parentheses": [True, True, True, False, False, False, False, False, True, True],
+            "is_palindrome": [True, False, True, True, True, True, False, True, True, True],
+            "max_subarray": [6, -2, 5, -8, 0, 6, 6, 9, 9, 7],
+            "move_zeroes": [[1, 3, 12, 0, 0], [1, -2, 4, 0, 0], [0, 0, 0], [3, 2, 1],
+                            [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0]],
+            "contains_duplicate": [True, False, True, False, False, True, True, True, False, True],
+        }
+        self.assertEqual(CASES.keys(), answers.keys())
+        original = copy.deepcopy(CASES)
+        for name, cases in CASES.items():
+            self.assertGreaterEqual(len(cases), 7)
+            for args, answer in zip(cases, answers[name], strict=True):
+                with self.subTest(name=name, args=args):
+                    self.assertIsInstance(args, tuple)
+                    got, after = (None, (answer,)) if name == "move_zeroes" else (answer, args)
+                    ok, display, category, first, second = assess(name, args, got, after, None)
+                    self.assertTrue(ok)
+                    self.assertIsInstance(display, str)
+                    self.assertEqual((category, first, second), ("passed", "", ""))
+                    self.failure(name, args, got, after, "runtime_error", "IndexError")
+                    self.failure(name, args, object(), after)
+        self.assertEqual(CASES, original)
+
+    def failure(self, name, args, got, after, expected_category=None, error=None):
+        result = assess(name, args, got, after, error)
+        ok, display, category, one, two = result
+        self.assertIs(ok, False)
+        self.assertTrue(display)
+        if expected_category:
+            self.assertEqual(category, expected_category)
+        self.assertNotEqual(one, two)
+        self.assertTrue(one.endswith("?") and two.endswith("?"))
+        self.assertEqual(result, assess(name, args, got, after, error))
+
+    def test_duplicate_search_positions_and_missing_target(self):
+        args = ([0, 2, 2, 2, 4], 2)
+        for index in (1, 2, 3):
+            self.assertTrue(assess("binary_search", args, index, args, None)[0])
+        for index in (0, 4, -1, True, 1.0):
+            self.failure("binary_search", args, index, args)
+        self.failure("binary_search", ([], 2), 0, ([], 2), "missing_target")
+
+    def test_strict_return_types(self):
+        for name, args, got in (("valid_parentheses", ("()",), 1),
+                                ("is_palindrome", ("X",), 1),
+                                ("contains_duplicate", ([1],), 0),
+                                ("max_subarray", ([1],), True)):
+            self.failure(name, args, got, args, "return_type")
+
+    def test_zeroes_requires_the_original_list_and_stable_order(self):
+        args = ([0, 4, 1, 0],)
+        correct = [4, 1, 0, 0]
+        self.failure("move_zeroes", args, correct, (correct,), "in_place_return")
+        self.failure("move_zeroes", args, None, args, "zero_position")
+        self.failure("move_zeroes", args, None, ([1, 4, 0, 0],), "relative_order")
+        for changed in ([4, 1], [4, 4, 0, 0], [4, True, 0, 0]):
+            self.failure("move_zeroes", args, None, (changed,), "preserve_elements")
+
+    def test_specific_mistakes(self):
+        for name, args, got, category in (
+            ("max_subarray", ([-4, -7],), 0, "nonempty_range"),
+            ("max_subarray", ([4, -1, 4],), 8, "contiguous_range"),
+            ("is_palindrome", ("A! a",), False, "palindrome_punctuation"),
+            ("is_palindrome", ("0P",), True, "palindrome_digits"),
+            ("is_palindrome", ("Level",), False, "palindrome_case"),
+            ("valid_parentheses", ("([)]",), True, "bracket_order"),
+            ("valid_parentheses", ("(()",), True, "unclosed_bracket"),
+            ("contains_duplicate", ([9, 1, 9],), False, "duplicate_distance"),
+        ):
+            self.failure(name, args, got, args, category)
+
+
+if __name__ == "__main__":
+    unittest.main()

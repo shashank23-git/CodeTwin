@@ -1,9 +1,16 @@
 """Check approved, self-contained student functions in a temporary copy."""
+import __future__
 import ast
+import re
 import contextlib
 import json
 import sys
 from pathlib import Path
+
+# The isolated interpreter omits the script directory from its import path.
+if sys.flags.isolated:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from exercise_cases import CASES, assess
 
 
 class Discard:
@@ -61,9 +68,9 @@ def pair_hints(nums, target, got, error):
         i, j = got
         in_bounds = all(0 <= x < len(nums) for x in (i, j))
         if in_bounds and i == j:
-            return ("reused_index",
-                    "Do the two returned positions refer to the same element?",
-                    "When a value is half the target, where is its second occurrence?")
+            clue = ("Where is the second occurrence of this value?" if nums[i] * 2 == target and nums.count(nums[i]) > 1 else
+                    f"Can a different position pair with index {i} to reach {target}?")
+            return ("reused_index", "Do the two returned positions refer to the same element?", clue)
         if i + j == target and i in nums and j in nums:
             return ("values_instead_of_indices",
                     "Does the question ask for the numbers or their positions?",
@@ -88,67 +95,175 @@ def pair_hints(nums, target, got, error):
             "Does it check the whole search space before reporting no match?")
 
 
+# Match explicit exercise names. Generic names such as "search" only count
+# when the function's own docstring starts with the exact problem title.
+NAMES = {
+    "second_largest": ("secondLargest", "second_largest_distinct", "secondLargestDistinct"),
+    "two_sum": ("twoSum",),
+    "binary_search": ("binarySearch",),
+    "valid_parentheses": ("validParentheses", "is_valid_parentheses", "isValidParentheses"),
+    "is_palindrome": ("isPalindrome", "valid_palindrome", "validPalindrome"),
+    "max_subarray": ("maxSubarray", "maxSubArray", "max_sub_array", "maximum_subarray"),
+    "move_zeroes": ("moveZeroes", "moveZeros", "move_zeros"),
+    "contains_duplicate": ("containsDuplicate",),
+}
+ALIASES = {alias: task for task, names in NAMES.items() for alias in (task, *names)}
+TITLES = {task.replace("_", " "): task for task in NAMES}
+TITLES.update({"valid palindrome": "is_palindrome", "maximum subarray": "max_subarray",
+               "second largest distinct value": "second_largest"})
+ORIGINAL = {
+    "two_sum": [([2,7,11,15],9), ([3,3],6), ([1,2,3,4],5), ([-3,0,6,8],3),
+                ([3,2,4],6), ([0,4,3,0],0), ([-6,-4,0,9],-10)],
+    "second_largest": [([10,20,30],), ([4,4,2],), ([-7,-2,-4],), ([5,5],), ([],),
+                       ([8,2,5,8],), ([0,0,7],), ([-5],), ([9,3,1,6],)],
+}
+EXERCISES = {**ORIGINAL, **CASES}
+
+
+def candidates(tree):
+    for node in tree.body:
+        method = isinstance(node, ast.ClassDef) and node.name == "Solution"
+        for fn in (node.body if method else [node]):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            task = ALIASES.get(fn.name)
+            if not task and fn.name in ("solve", "search", "is_valid", "isValid", "solution"):
+                title = (ast.get_docstring(fn) or "").partition("\n")[0].strip().lower()
+                task = TITLES.get(re.sub(r"^\d+\.\s*", "", title))
+            if task:
+                yield task, fn, method
+
+
+def recognize(tree):
+    matches = list(candidates(tree))
+    if not matches:
+        return dict(category="unknown", message="No match. Use a name like two_sum or binarySearch. For solve, search or isValid, start its docstring with the problem title.")
+    if len(matches) != 1:
+        found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])
+        return dict(category="ambiguous", message=f"Found multiple exercises ({found}). Keep one per file for auto-detection.")
+    task, fn, method = matches[0]
+    symbol = ("Solution." if method else "") + fn.name
+    if method and sum(isinstance(n, ast.ClassDef) and n.name == "Solution" for n in tree.body) != 1:
+        return dict(category="ambiguous", message="Keep one Solution class in this file.")
+    args = fn.args
+    count = len(EXERCISES[task][0])
+    if (isinstance(fn, ast.AsyncFunctionDef) or fn.decorator_list or args.vararg or
+            args.kwarg or args.kwonlyargs or len(args.posonlyargs + args.args) != count + int(method)):
+        expected = "s" if task in ("valid_parentheses", "is_palindrome") else "nums"
+        if count == 2:
+            expected += ", target"
+        if method:
+            expected = "self, " + expected
+        return dict(category="signature", message=f"Check the signature. Use def {fn.name}({expected}) without decorators.")
+    body = fn.body
+    if ast.get_docstring(fn) is not None:
+        body = body[1:]
+    if not body or all(isinstance(n, ast.Pass) or (isinstance(n, ast.Expr)
+                       and isinstance(n.value, ast.Constant) and n.value.value is Ellipsis) for n in body):
+        return dict(category="unfinished", detected=task, symbol=symbol,
+                    message="Waiting for the function body. Save again when you have an attempt.")
+    return task, fn, method
+
+
+def original_assessment(name, args, got, error):
+    nums = args[0]
+    if name == "two_sum":
+        valid = [(i,j) for i in range(len(nums)) for j in range(i+1,len(nums))
+                 if nums[i]+nums[j] == args[1]]
+        expected = "any distinct index pair such as " + str(valid[0])
+        ok = (type(got) in (tuple, list) and len(got) == 2 and
+              all(type(x) is int for x in got) and tuple(sorted(got)) in valid)
+        hints = pair_hints(nums, args[1], got, error) if not ok else ("passed", "", "")
+    else:
+        values = sorted(set(nums))
+        expected = values[-2] if len(values) >= 2 else None
+        ok = not error and type(got) is type(expected) and got == expected
+        hints = largest_hints(nums, got, error) if not ok else ("passed", "", "")
+    return ok, str(expected), *hints
+
+
+def snapshot(frame):
+    small = {}
+    for key, value in frame.f_locals.items():
+        if type(value) in (int, bool, float) or value is None:
+            small[key] = value
+        elif type(value) is str:
+            small[key] = value[:48]
+        elif type(value) in (list, tuple) and all(type(x) in (int, bool, float, str) for x in value[:10]):
+            small[key] = [x[:16] if type(x) is str else x for x in value[:10]]
+        if len(small) >= 10:
+            break
+    return str(small)[:200]
+
+
 def review(text, name):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
         return dict(task=name, category="syntax",
                     message=f"Complete the syntax on line {e.lineno} before checking.")
-    funcs = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == name]
-    if len(funcs) != 1:
-        return dict(task=name, category="definition",
-                    message=f"Define one top-level function named {name}.")
-    approach = strategy(funcs[0])
-    scope = {"__name__": "student"}
-    exec(compile(tree, "student.py", "exec"), scope)
-    fn = scope[name]
-    pair = name == "two_sum"
-    if pair:
-        cases = [([2,7,11,15],9), ([3,3],6), ([1,2,3,4],5), ([-3,0,6,8],3),
-                 ([3,2,4],6), ([0,4,3,0],0), ([-6,-4,0,9],-10)]
+    info = {"task": name}
+    if name == "auto":
+        match = recognize(tree)
+        if isinstance(match, dict):
+            return {**info, **match}
+        name, definition, method = match
+        info.update(detected=name, symbol=("Solution." if method else "") + definition.name)
     else:
-        cases = [([10,20,30],), ([4,4,2],), ([-7,-2,-4],), ([5,5],), ([],), ([8,2,5,8],),
-                 ([0,0,7],), ([-5],), ([9,3,1,6],)]
+        funcs = [f for f in tree.body if isinstance(f, ast.FunctionDef) and f.name == name]
+        if len(funcs) != 1 or name not in EXERCISES:
+            return dict(task=name, category="definition",
+                        message=f"Define one top-level function named {name}.")
+        definition, method = funcs[0], False
+
+    approach = strategy(definition)
+    scope = {"__name__": "student"}
+    try:
+        # Python practice sites often supply List and other annotation names.
+        flags = __future__.annotations.compiler_flag if info["task"] == "auto" else 0
+        exec(compile(tree, "student.py", "exec", flags=flags), scope)
+        owner = scope["Solution"] if method else None
+        target = getattr(owner, definition.name) if method else scope[definition.name]
+        if "detected" in info and (not hasattr(target, "__code__") or
+                                   target.__code__.co_firstlineno != definition.lineno):
+            return dict(**info, category="definition", message="The exercise was reassigned. Keep its original definition.")
+    except Exception as problem:
+        return dict(**info, category="load_error",
+                    message=f"Cannot load this exercise ({type(problem).__name__}). Use a self-contained function.")
+    cases = EXERCISES[name]
     for args in cases:
-        nums = args[0]
-        if pair:
-            valid = [(i,j) for i in range(len(nums)) for j in range(i+1,len(nums))
-                     if nums[i]+nums[j] == args[1]]
-            expected = "any distinct index pair such as " + str(valid[0])
-        else:
-            values = sorted(set(nums))
-            expected = values[-2] if len(values) >= 2 else None
         trace = []
-        def observe(frame,event,arg):
-            if frame.f_code is fn.__code__ and event in ("line","return") and len(trace)<32:
-                small = {k:v for k,v in frame.f_locals.items()
-                         if (type(v) in (int, bool, float) or v is None)}
-                trace.append(f"{event} {frame.f_lineno}   {small}"[:220])
+        def observe(frame, event, arg):
+            if frame.f_code is target.__code__ and event in ("line", "return") and len(trace) < 32:
+                trace.append(f"{event} {frame.f_lineno}   {snapshot(frame)}")
             return observe
         got = error = None
-        sys.settrace(observe)
+        after = tuple(list(a) if type(a) is list else a for a in args)
         try:
-            got = fn(list(nums), *args[1:])
-            if pair:
-                ok = (type(got) in (tuple, list) and len(got)==2 and
-                      all(type(x) is int for x in got) and tuple(sorted(got)) in valid)
-            else:
-                ok = type(got) is type(expected) and got == expected
-            found = repr(got)[:160]
+            # Each test gets a fresh instance and independent input values.
+            fn = getattr(owner(), definition.name) if method else target
+            sys.settrace(observe)
+            got = fn(*after)
         except Exception as e:
-            ok = False
-            found = error = type(e).__name__
+            error = type(e).__name__
         finally:
             sys.settrace(None)
+        check = (original_assessment(name, args, got, error) if name in ORIGINAL
+                 else assess(name, args, got, after, error))
+        ok, expected, category, first, second = check
         if not ok:
-            category, first, second = (pair_hints(nums, args[1], got, error) if pair
-                                       else largest_hints(nums, got, error))
-            inputs = f"nums={nums}" + (f", target={args[1]}" if pair else "")
-            return dict(message=f"{approach} · {name}{args} · expected {expected}, got {found}",
-                        task=name, approach=approach, input=inputs, expected=str(expected),
+            found = error or repr(got)[:160]
+            if name == "move_zeroes":
+                found = f"{after[0]!r}"[:140] + ", returned " + found
+            inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
+            if len(args) == 2:
+                inputs += f", target={args[1]}"
+            call = (info.get("symbol") or name) + "(" + ", ".join(map(repr, args)) + ")"
+            return dict(**info, message=f"{approach} \u00b7 {call} \u00b7 expected {expected}, got {found}",
+                        approach=approach, input=inputs, expected=expected,
                         actual=found, category=category, passed=False, hint=first,
                         hints=[first, second], trace=trace)
-    return dict(message=f"{approach} · {len(cases)} checks passed.", task=name,
+    return dict(**info, message=f"{approach} \u00b7 {len(cases)} checks passed.",
                 category="passed", approach=approach, checks=len(cases), passed=True)
 
 

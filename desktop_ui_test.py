@@ -166,6 +166,37 @@ def check():
                 ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='recording')
             assert not ui.current.get('live')
+
+            ui.tools['exercise'].invoke()
+            with patch.object(desktop.messagebox,'askyesno',return_value=True) as ask:
+                button_named('Auto-detect exercise').invoke()
+                assert 'entire Python file' in ask.call_args.args[1]
+                wait(lambda: ui.heading['text']=='Exercise review')
+            assert 'second_largest' in ui.body.get('1.0','end') and not ui.current.get('live')
+
+            # Auto mode follows the exercise in the same file without a second prompt.
+            current_id = ui.current['events'][-1]['id']
+            ui.tools['live'].invoke()
+            with patch.object(desktop.messagebox,'askyesno',return_value=True) as ask:
+                button_named('Auto-detect exercise').invoke()
+                assert ask.call_args.kwargs['default']=='no'
+                warning = ask.call_args.args[1]
+                assert student.name in warning and 'entire Python file' in warning
+                assert 'future saves' in warning and 'account permissions' in warning
+                wait(lambda: live_at(current_id, 'passed'))
+                assert ui.current['live']['task']=='auto'
+                assert ui.current['live']['detected']=='second_largest'
+                assert 'Detected second_largest' in ui.live_text.get('1.0','end')
+                student.write_text('class Solution:\n    def twoSum(self, nums, target):\n'
+                                   '        return [0, 0]\n', encoding='utf8')
+                wait(lambda: live_at(current_id+1, 'failed') and ui.live_trace.winfo_ismapped())
+                ask.assert_called_once()
+            assert ui.current['live']['detected']=='two_sum'
+            assert 'Detected Solution.twoSum' in ui.live_text.get('1.0','end')
+            ui.live_trace.invoke()
+            assert find(win, lambda widget: isinstance(widget, desktop.tk.Label)
+                        and 'Solution.twoSum' in widget['text'])
+            button_named('Close').invoke()
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
 

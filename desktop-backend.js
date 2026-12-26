@@ -184,7 +184,7 @@ async function handle(q){
     const {kind,execute}=recoveryFor(last.files,python,root,s)
     if(q.mode==='exercise'){
       need(kind==='python'&&typeof q.name==='string'&&core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked Python exercise file.')
-      need(['two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
+      need(['auto','two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
       live.start(recorder,{mode:q.mode,name:q.name,task:q.task},
         (files,t)=>run({'student.py':files[q.name]},python,t,q.task))
     }else{
@@ -268,9 +268,13 @@ async function handle(q){
     }
     if(q.op==='exercise'){
       need(core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked exercise file.')
-      need(['two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
+      need(['auto','two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
       const r=await run({'student.py':last.files[q.name]},python,active,q.task)
       fresh(last)
+      if (r.detected) {
+        const label=r.symbol===r.detected?r.symbol:r.symbol+' ('+r.detected+')'
+        r.message='Detected '+label+'\n'+r.message
+      }
       return r
     }
     if(q.op==='test'){

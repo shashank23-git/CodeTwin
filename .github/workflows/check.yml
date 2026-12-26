@@ -46,6 +46,8 @@ jobs:
           node language-desktop-test.js
       - name: Verify opt-in live review, hints and stale checks
         run: |
+          python -B -m unittest exercise_cases_test exercise_detection_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node live-review-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node live-desktop-test.js
