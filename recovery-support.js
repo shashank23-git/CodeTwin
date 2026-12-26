@@ -5,12 +5,31 @@ const {run} = require('./worker')
 const {javaState,javaStrategy,runJava} = require('./java-support')
 const {nodeState,validateNodeHistory} = require('./node-files')
 
-function capabilities(files) {
-  return {pythonOnly:Object.keys(files).every(core.safeName),...javaState(files),...nodeState(files)}
+const {verifyProject,frameworks} = require('./npm-project')
+
+function capabilities(files,runner='auto') {
+  if (frameworks.includes(runner)) {
+    return {runner,pythonOnly:false,javaOnly:false,javaTestable:false,...nodeState(files,runner)}
+  }
+  return {runner,pythonOnly:Object.keys(files).every(core.safeName),...javaState(files),...nodeState(files)}
 }
 
-function recoveryFor(files,python) {
-  const state = capabilities(files)
+function recoveryFor(files,python,root,session={}) {
+  const state = capabilities(files,session.runner)
+  if (state.runner!=='auto') {
+    const runner=state.runner
+    if (!frameworks.includes(runner) || !state.nodeTestable)
+      throw Error('Select source and .test or .spec files for Jest or Vitest.')
+    const {runFramework}=require('./framework-worker')
+    const {planNode}=require('./node-replay')
+    const execute=async (f,token)=>{
+      verifyProject(root,session)
+      const result=await runFramework(f,token,root,runner)
+      verifyProject(root,session)
+      return result
+    }
+    return {kind:runner,execute,strategy:{validate:h=>validateNodeHistory(h,runner),plan:planNode}}
+  }
   if (state.pythonOnly) return {kind:'python', execute:(f,token)=>run(f,python,token)}
   if (state.javaOnly) {
     if (!state.javaTestable) throw Error('Select Java sources and a *Test.java class with a main method.')

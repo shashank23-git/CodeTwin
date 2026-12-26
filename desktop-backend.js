@@ -13,6 +13,7 @@ const { prepare } = require('./apply')
 const { run } = require('./worker')
 const engine = require('./engine')
 const {capabilities,recoveryFor} = require('./recovery-support')
+const {runners,projectSettings,verifyProject} = require('./npm-project')
 const core = require('./core')
 const { summarize } = require('./incidents')
 const { connect } = require('./claude-skill/desktop-hooks/claude-channel')
@@ -68,7 +69,7 @@ function state(){
   const s=session
   return {start:s.start,state:s.state,root,example:!!s.example,interrupted:!!s.interrupted,
     claudeLinked:!!link,claudeScope:link?.scope,settings:link?.channel.settings,
-    ...capabilities(s.events[0].files),files:Object.keys(s.events[0].files),
+    ...capabilities(s.events[0].files,s.runner),files:Object.keys(s.events[0].files),
     error:fault||recorder?.error||'',
     events:s.events.map(({id,segment,origin,at,reason,changed,claude})=>({id,segment,origin,at,reason,changed,claude})),
     canApply:!!pending&&pending.last===s.events.at(-1)&&s.state==='recording',
@@ -127,7 +128,7 @@ async function handle(q){
   need(!job&&!connecting,'A check or connection is in progress.')
   if(q.op==='list'){
     const {real,history}=project(q.root)
-    return {files:listFiles(real),sessions:history.list(),root:real}
+    return {files:listFiles(real),sessions:history.list(),root:real,runners:runners(real)}
   }
   if(['start','open','demo','delete'].includes(q.op)){
     need(!session||session.state==='stopped','Stop the current recording first.')
@@ -144,8 +145,9 @@ async function handle(q){
         return state()
       }
       if(q.op==='start'){
+        const settings=projectSettings(real,q.runner)
         const next=new Recorder(real,q.names,dir)
-        next.start()
+        next.start(settings)
         recorder=next
         session=next.session
       }else{
@@ -216,7 +218,7 @@ async function handle(q){
     return {groups:summarize(db.list().map(id=>{const {start,runs}=db.load(id);return {start,runs}}))}
   }
   need(s.state!=='paused','Resume before running checks.')
-  const {kind,execute,strategy}=recoveryFor(last.files,python)
+  const {kind,execute,strategy}=recoveryFor(last.files,python,root,s)
   if(q.op==='exercise')need(kind==='python','Exercises require a Python-only recording.')
   if(q.op==='undo'){
     need(undo&&recorder&&s.state==='recording','No recovery to undo here.')
@@ -260,6 +262,7 @@ async function handle(q){
       need(s.events.length<=118,'Start a new recording before applying.')
       const proposal=pending
       pending=undefined
+      verifyProject(root,s)
       const tx=prepare(root,last.files,proposal.files,storage,kind)
       link?.evidence.clear()
       writing=true

@@ -9,6 +9,7 @@ OUTPUT = ROOT / "releases" / "CodeTwin-Desktop.zip"
 FILES = (
     "Start-CodeTwin.cmd", "Start-CodeTwin.command",
     "desktop.py", "desktop-backend.js", "desktop-recorder.js",
+    "npm-project.js", "framework-worker.js",
     "recovery-support.js", "node-files.js", "node-worker.js", "node-replay.js",
     "java-files.js", "java-support.js", "java-worker.js", "java-replay.js",
     "source-files.js", "scope-report.js", "source-scope.js",
@@ -22,6 +23,8 @@ FILES = (
     "js-demo/pricing.js", "js-demo/pricing.test.js",
     "ts-demo/pricing.ts", "ts-demo/pricing.test.ts",
     "java-demo/Pricing.java", "java-demo/PricingTest.java",
+    "react-demo/package.json", "react-demo/src/checkout/Delivery.tsx",
+    "react-demo/tests/delivery.spec.tsx",
 )
 
 

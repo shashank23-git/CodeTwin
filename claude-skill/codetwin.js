@@ -7,7 +7,8 @@ const crypto = require('node:crypto')
 const packed = path.join(__dirname,'runtime')
 const runtime = fs.existsSync(packed) ? packed : path.resolve(__dirname,'..')
 const core = require(path.join(runtime,'core.js'))
-const {safeName} = require(path.join(runtime,'source-files.js'))
+const {safeName,sourcePath} = require(path.join(runtime,'source-files.js'))
+const {projectSettings} = require(path.join(runtime,'npm-project.js'))
 const {scopeReport} = require(path.join(runtime,'scope-report.js'))
 const engine = require(path.join(runtime,'engine.js'))
 const {capabilities,recoveryFor} = require(path.join(runtime,'recovery-support.js'))
@@ -21,14 +22,14 @@ function need(ok,why){if(!ok)throw Error(why)}
 function checkNames(names){
   need(names.length>0 && names.length<=32 && names.every(safeName) &&
     new Set(names.map(x=>x.toLowerCase())).size===names.length,
-    'Select 1–32 distinct root-level .py, .java, .js or .ts files.')
+    'Select 1–32 distinct project files. Use forward slashes for nested paths.')
 }
 function snapshot(names){
   checkNames(names)
   const files={}
   let total=0
   for(const name of names){
-    const full=path.join(root,name)
+    const full=sourcePath(root,name)
     const info=fs.lstatSync(full)
     need(info.isFile() && info.nlink===1 && info.size<=131072,'Only regular, unlinked source files up to 128 KiB each are supported.')
     total+=info.size
@@ -64,12 +65,12 @@ function load(){
 }
 function status(s){
   const files=Object.keys(s.events[0].files)
-  return {files,...capabilities(s.events[0].files),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
+  return {files,...capabilities(s.events[0].files,s.runner),checkpoints:s.events.map(e=>({id:e.id,changed:e.changed}))}
 }
 async function recover(s){
   const last=s.events.at(-1)
   let runs=0
-  const {execute,strategy}=recoveryFor(last.files,python)
+  const {execute,strategy}=recoveryFor(last.files,python,root,s)
   const r=await engine.search(s.events,files=>{
     runs++
     return execute(files)
@@ -86,7 +87,7 @@ async function recover(s){
   return summary
 }
 async function main(){
-  if(action==='help')return {commands:['demo','start <filenames>','status','review [filename:function]','checkpoint','recover --run-tests','forget --confirm']}
+  if(action==='help')return {commands:['demo','start [--runner jest|vitest] <filenames>','status','review [filename:function]','checkpoint','recover --run-tests','forget --confirm']}
   if(action==='demo'){
     need(!args.length,'Use demo without arguments.')
     const {checkout}=require(path.join(runtime,'example.js'))
@@ -100,7 +101,10 @@ async function main(){
   try{
     if(action==='start'){
       need(!fs.existsSync(file),'This project already has a baseline. Use status or explicitly forget it first.')
-      const s=core.begin(snapshot(args))
+      const explicit=args[0]==='--runner'
+      if(explicit)need(['jest','vitest'].includes(args[1]),'Choose jest or vitest.')
+      const settings=projectSettings(root,explicit?args[1]:'auto')
+      const s=Object.assign(core.begin(snapshot(explicit?args.slice(2):args)),settings)
       save(s)
       return status(s)
     }

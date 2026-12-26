@@ -245,11 +245,65 @@ def check():
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
 
+            # Test runner discovery and consent only. The placeholder packages are
+            # deliberately missing executable code. Actual runs use the framework suite.
+            project = Path(tmp)/'react project'
+            project.mkdir()
+            deps = {'vitest':'3.2.6','jest':'29.7.0'}
+            (project/'package.json').write_text(json.dumps({'devDependencies':deps}),encoding='utf8')
+            for package, version in deps.items():
+                dep = project/'node_modules'/package
+                dep.mkdir(parents=True)
+                (dep/'package.json').write_text(json.dumps(dict(name=package,version=version)),encoding='utf8')
+                (dep/'ignored.js').write_text('',encoding='utf8')
+            card = 'src/components/checkout/order/summary/discounts/promotions/MemberOffer.tsx'
+            spec = 'tests/checkout/MemberOffer.spec.tsx'
+            for name in (card,spec,'src/other/MemberOffer.tsx'):
+                path = project/name
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.write_text('export const total = 500;\n',encoding='utf8')
+            for package in deps:
+                with patch.object(desktop.filedialog,'askdirectory',return_value=str(project)):
+                    ui.choose()
+                wait(lambda: button_named('Start recording') and not ui.client.pending)
+                picker = find(win,lambda w: isinstance(w,desktop.tk.Listbox) and w is not ui.events)
+                assert set(picker.get(0,'end')) == {card,spec,'src/other/MemberOffer.tsx'}
+                runner = find(win,lambda w: isinstance(w,desktop.ttk.Combobox))
+                assert runner.get()=='Built-in'
+                runner.set(package.capitalize())
+                runner.event_generate('<<ComboboxSelected>>')
+                field = find(win,lambda w: type(w) is desktop.ttk.Entry)
+                for term,path in [('PROMOTIONS',card),('tests\\checkout',spec)]:
+                    field.delete(0,'end')
+                    field.insert(0,term)
+                    assert picker.get(0,'end')==(path,)
+                    picker.selection_set(0)
+                field.delete(0,'end')
+                selected = find(win,lambda w: isinstance(w,desktop.ttk.Checkbutton))
+                selected.invoke()
+                assert set(picker.get(0,'end'))=={card,spec} and len(picker.curselection())==2
+                button_named('Start recording').invoke()
+                wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+                assert set(ui.current['files'])=={card,spec}
+                assert ui.current['runner']==package and ui.current['nodeTestable']
+                assert ui.tools['test']['state']=='normal' and ui.tools['exercise']['state']=='disabled'
+                with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask, \
+                        patch.object(ui,'request') as request:
+                    ui.tools['test'].invoke()
+                    ask.assert_called_once()
+                    warning = ask.call_args.args[1]
+                    assert package.capitalize() in warning and 'installed dependencies' in warning
+                    assert 'account permissions' in warning and 'temporary copies' in warning
+                    assert 'node:test' not in warning and ask.call_args.kwargs['default']=='no'
+                    request.assert_not_called()
+                ui.tools['stop'].invoke()
+                wait(lambda: ui.current['state']=='stopped')
+
             ui.demo()
             wait(lambda: ui.current.get('example') and not ui.client.pending)
             assert ui.recovery_bar.winfo_ismapped() and not ui.review_note.winfo_ismapped()
             assert ui.tools['preview']['state']=='normal'
-            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope, Java, JS and TS consent.')
+            print('Packaged UI passed: checkout, preview, Claude link, mixed saves, scope, nested selection and runner consent.')
         finally:
             ui.shutdown()
 

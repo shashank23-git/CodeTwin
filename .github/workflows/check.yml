@@ -37,6 +37,10 @@ jobs:
           node desktop-test.js
       - name: Check mixed-language recording, scope and Claude attribution
         run: |
+          node nested-path-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node project-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node source-scope-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node language-desktop-test.js
@@ -62,6 +66,16 @@ jobs:
           node node-recovery-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B node_recovery_test.py
+      - name: Test an existing npm project with React, Jest and Vitest
+        run: |
+          $env:CODETWIN_TEST_PROJECT = Join-Path $env:RUNNER_TEMP 'ct-react'
+          New-Item -ItemType Directory -Path $env:CODETWIN_TEST_PROJECT -Force | Out-Null
+          Copy-Item react-demo/package*.json -Destination $env:CODETWIN_TEST_PROJECT
+          npm ci --prefix $env:CODETWIN_TEST_PROJECT --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node framework-worker-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B project_recovery_test.py
       - name: Package extension
         run: |
           python package.py

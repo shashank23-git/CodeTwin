@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const {TextDecoder} = require('node:util')
 const core = require('./core')
-const {safeName} = require('./source-files')
+const {safeName,safeFolder,sourceDirectory,sourcePath} = require('./source-files')
 const {History} = require('./history')
 
 const MAX_FILE = 128 * 1024
@@ -24,11 +24,34 @@ function eligible(st) {
 
 function listFiles(root) {
   const dir = directory(root)
-  return fs.readdirSync(dir).filter(name => {
-    if (!safeName(name)) return false
-    try { return eligible(fs.lstatSync(path.join(dir,name))) }
-    catch { return false } // An editor may replace a file during enumeration.
-  }).sort()
+  const files = [], pending = ['']
+  let scanned = 0
+  while (pending.length) {
+    const relative = pending.pop()
+    let folder
+    try { folder = fs.opendirSync(sourceDirectory(dir,relative)) }
+    catch (err) {
+      if (!relative) throw err
+      continue // Removed, unreadable or redirected while scanning.
+    }
+    try {
+      let entry
+      while ((entry = folder.readSync())) {
+        if (++scanned > 20000 || files.length >= 4096)
+          throw Error('Project too large to list. Select a smaller source folder.')
+        if (entry.isSymbolicLink()) continue
+        const name = relative ? relative+'/'+entry.name : entry.name
+        if (entry.isDirectory()) {
+          if (safeFolder(entry.name)) pending.push(name)
+        } else if (entry.isFile() && safeName(name)) {
+          try {
+            if (eligible(fs.lstatSync(path.join(dir,name)))) files.push(name)
+          } catch { /* An editor may replace the file during enumeration. */ }
+        }
+      }
+    } finally { folder.closeSync() }
+  }
+  return files.sort()
 }
 
 function sameFile(a,b) {
@@ -36,7 +59,7 @@ function sameFile(a,b) {
 }
 
 function readSource(dir, name, remaining) {
-  const filename = path.join(dir, name)
+  const filename = sourcePath(dir, name)
   const st = fs.lstatSync(filename, {bigint:true})
   if (!eligible(st)) throw Error(name+' must be a regular, unlinked file up to 128 KiB.')
   if (st.size > remaining) throw Error('Selected files exceed 256 KiB.')
@@ -51,7 +74,7 @@ function readSource(dir, name, remaining) {
       read += n
     }
     if (read !== Number(st.size) || !sameFile(st, fs.fstatSync(fd,{bigint:true})) ||
-        !sameFile(st, fs.lstatSync(filename,{bigint:true}))) throw Error(name+' changed while reading.')
+        !sameFile(st, fs.lstatSync(sourcePath(dir,name),{bigint:true}))) throw Error(name+' changed while reading.')
     const data = bytes.subarray(0,read)
     if (data.includes(0)) throw Error(name+' appears to be binary.')
     try { return {text:utf8.decode(data),size:read} }
@@ -79,7 +102,7 @@ class Recorder {
     if (!Array.isArray(names) || names.length === 0 ||
         names.some(n => !safeName(n)) ||
         new Set(names.map(n => n.toLowerCase())).size !== names.length)
-      throw Error('Select distinct Python, Java, JavaScript or TypeScript files from the folder root.')
+      throw Error('Select distinct project files and use forward slashes for nested paths.')
     this.names = Object.freeze([...names].sort())
     if (!storageDir) throw Error('Select local history storage.')
     this.storage = path.resolve(storageDir)
@@ -108,7 +131,7 @@ class Recorder {
     if (fs.lstatSync(pending,{throwIfNoEntry:false})) throw Error('Unfinished history write. Recording paused.')
     this.history.save(s)
   }
-  start() {
+  start(settings={}) {
     if (this.session) throw Error('Recorder already started.')
     const files = this.read()
     let now = Date.now()
@@ -116,6 +139,8 @@ class Recorder {
     while (ids.has(now)) now++
     this.session = core.begin(files,now)
     this.session.source = 'desktop'
+    if (settings.runner) this.session.runner=settings.runner
+    if (settings.projectHash) this.session.projectHash=settings.projectHash
     try { this.save() }
     catch (err) { this.session = undefined; throw err }
     return this.session

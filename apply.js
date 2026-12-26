@@ -66,10 +66,11 @@ function prepare(root, expectedFiles, candidateFiles, storageDir, kind = 'python
     java.validateJavaFiles(next)
     validName = java.isJavaName
     protectedFile = java.isJavaTest
-  } else if (kind === 'node') {
+  } else if (['node','jest','vitest'].includes(kind)) {
     const node = require('./node-files')
-    node.validateNodeFiles(original)
-    node.validateNodeFiles(next)
+    const runner = kind === 'node' ? 'auto' : kind
+    node.validateNodeFiles(original,runner)
+    node.validateNodeFiles(next,runner)
     validName = node.isNodeName
     protectedFile = node.isNodeTest
   } else if (kind !== 'python') throw Error('Unsupported recovery language.')
@@ -83,8 +84,16 @@ function prepare(root, expectedFiles, candidateFiles, storageDir, kind = 'python
   const name = edits[0], target = path.join(root, name)
   let restorePoint, state = 'ready'
   function check(files) {
-    directory(root)
-    for (const n of names) unchanged(path.join(root, n), files[n])
+    const checked = new Set()
+    for (const n of names) {
+      const file = path.join(root,n)
+      const dir = path.dirname(file)
+      if (!checked.has(dir)) {
+        directory(dir)
+        checked.add(dir)
+      }
+      unchanged(file,files[n])
+    }
   }
   check(original)
   return {
@@ -96,6 +105,7 @@ function prepare(root, expectedFiles, candidateFiles, storageDir, kind = 'python
       directory(backups, true)
       const folder = fs.mkdtempSync(path.join(backups, 'patch-'))
       restorePoint = path.join(folder, name)
+      directory(path.dirname(restorePoint),true)
       fs.writeFileSync(restorePoint, original[name], {flag: 'wx', mode: 0o600, flush: true})
       unchanged(restorePoint, original[name])
       check(original)

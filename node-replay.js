@@ -6,7 +6,21 @@ const MAX_OPTIONS = 8
 
 // Keep offsets intact. Regular expressions and template strings can contain
 // executable-looking text, so decline files that need a more complete parser.
-function mask(source) {
+function mask(source,jsx) {
+  // Keep the offsets of ordinary statements inside React components, but
+  // never turn a rendered element into a candidate. Only hide simple,
+  // single-line returns with an unambiguous end tag or self-closing tag.
+  if (jsx) source = source.replace(/[^\r\n]+/g, line=>{
+    if (line.length > 2048) return line
+    const tag = line.match(/^\s*return\s+<([A-Za-z][\w.]*)\b/)
+    if (tag) {
+      const tail = line.trimEnd().replace(/;$/, '').trimEnd()
+      if (tail.endsWith('</'+tag[1]+'>') || tail.endsWith('/>'))
+        return '#'.repeat(line.length)
+    }
+    // Hide delimiters of simple destructured props in the declaration header.
+    return line.replace(/(\(\s*)\{([\w$,\s]+)\}(\s*(?::\s*[\w$]+\s*)?\))/g,'$1_$2_$3')
+  })
   const tokens = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|\/\*|"(?:\\[^\r\n]|[^"\\\r\n])*"|'(?:\\[^\r\n]|[^'\\\r\n])*'|["'/\x60]/g
   let invalid = false
   const result = source.replace(tokens, (raw, offset) => {
@@ -21,8 +35,8 @@ function mask(source) {
   if (!invalid && !/[\u2028\u2029]/.test(result)) return result
 }
 
-function declarations(source) {
-  const code = mask(source)
+function declarations(source,jsx) {
+  const code = mask(source,jsx)
   const functions = new Map()
   if (!code) return functions
   let start = 0, depth = 0, line = 0, fn
@@ -107,7 +121,8 @@ function planNode(history,end) {
   const event = history[end], prior = history[end-1].files
   for (const [name,source] of Object.entries(event.files)) {
     if (isNodeTest(name) || prior[name] === source) continue
-    const left = declarations(prior[name]), right = declarations(source)
+    const jsx = /\.[jt]sx$/.test(name)
+    const left = declarations(prior[name],jsx), right = declarations(source,jsx)
     const candidates = []
     for (const [fn,next] of right) {
       const previous = left.get(fn)
@@ -127,7 +142,7 @@ function planNode(history,end) {
     for (let i=end+1; i<history.length; i++) {
       const text = history[i].files[name]
       if (text === history[i-1].files[name]) continue
-      const current = declarations(text)
+      const current = declarations(text,jsx)
       for (const c of candidates) {
         if (c.conflict) continue
         const fn = current.get(c.skip.function)

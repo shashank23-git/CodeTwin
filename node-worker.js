@@ -22,7 +22,7 @@ async function* reporter(events) {
       continue
     }
     if (type !== 'test:pass' && type !== 'test:fail') continue
-    const file = path.basename(data.file || '')
+    const file = data.file ? path.relative(process.cwd(),data.file).split(path.sep).join('/') : ''
     const failed = type === 'test:fail'
     const err = data.details?.error
     // Node can synthesize a "passing" file entry when it ran zero tests.
@@ -81,7 +81,11 @@ async function runNode(files, token) {
   remaining()
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'codetwin-node-'))
   try {
-    const write = (name,text) => fs.writeFile(path.join(dir,name),text,{flag:'wx',mode:0o600})
+    const write = async (name,text) => {
+      const file=path.join(dir,name)
+      await fs.mkdir(path.dirname(file),{recursive:true})
+      await fs.writeFile(file,text,{flag:'wx',mode:0o600})
+    }
     for (const [name,text] of Object.entries(files)) {
       remaining()
       await write(name,text)

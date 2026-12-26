@@ -41,7 +41,7 @@ function tokenize(source, java) {
     } else if (first === '=' && next === '>') {
       t.value = '=>'
       i++
-    } else if (!java && first === '/' &&
+    } else if (!java && first === '/' && source[start-1] !== '<' &&
                (!/[\w$)\]"'`]/.test(tokens.at(-1)?.value || '') ||
                 ['return', 'throw', 'case'].includes(tokens.at(-1)?.value))) {
       // A regular expression may contain apparent delimiters or declarations.

@@ -17,6 +17,7 @@ NAV, RAIL, BG, INK, MUTED = '#132338', '#213752', '#f1f5f9', '#142942', '#526881
 TEAL, LIME, WHITE, LINE = '#086858', '#7bf0c4', '#ffffff', '#dbe5ed'
 FONT = 'Segoe UI' if sys.platform == 'win32' else 'Helvetica'
 MONO = 'Consolas' if sys.platform == 'win32' else 'Courier'
+RUNNERS = {'auto': 'Built-in', 'vitest': 'Vitest', 'jest': 'Jest'}
 
 
 def stamp(ms, date=False):
@@ -200,11 +201,10 @@ class Desktop:
                   '2   Inspect the coupon and membership changes.\n'
                   '3   Choose Preview recovery to test a correction in copies.\n\n'
                   'Or use Open folder to record your own project.\n'
-                  'Choose .py, .java, .js or .ts files, including a mix of languages.\n'
+                  'Choose .py, .java, .js, .ts, .jsx or .tsx files across folders.\n'
                   'Review changes with Scope or use Link Claude to track AI edits.\n'
-                  'For recovery, record one language with its tests.\n'
-                  'Use test_*.py for Python or *Test.java for Java (JDK 17+).\n'
-                  'Use *.test.js or *.test.ts with node:test (Node.js 22.18+).')
+                  'For recovery, include your source files and their tests.\n'
+                  'Use the built-in runner or choose an installed Jest or Vitest runner.')
         self.timer = window.after(700, self.poll)
 
     def show(self, title, text, preview=False):
@@ -232,17 +232,24 @@ class Desktop:
         testable = active and (java_ready or node_ready or
                                (python_only and any(n.startswith('test_') for n in s['files'])))
         if s['events'] and not recovery:
-            if java_only:
+            if s.get('runner') in ('jest','vitest'):
+                note = ('Select JavaScript, TypeScript or React sources with .test or .spec files '
+                        'for '+RUNNERS[s['runner']]+'.')
+            elif any(n.endswith(('.jsx','.tsx')) for n in s['files']):
+                note = 'For React tests, select Jest or Vitest when opening the project.'
+            elif java_only:
                 note = 'Select Java sources and a *Test.java class with a main method in the default package.'
             elif node_language:
                 ext = 'ts' if node_language == 'TypeScript' else 'js'
                 if len(s['files']) > 32:
                     note = f'Select up to 32 {node_language} files, including the tests.'
                 elif any(n.lower().endswith('.spec.'+ext) for n in s['files']):
-                    note = f'Record without *.spec.{ext} files. Use *.test.{ext} files with node:test.'
+                    note = f'For .spec files, choose Jest or Vitest. The built-in runner uses *.test.{ext}.'
                 else:
                     note = (f'Select {node_language} source files and a *.test.{ext} file '
                             'using node:test with assertions. Requires Node.js 22.18+.')
+            elif any('/' in n and n.endswith(('.java','.py')) for n in s['files']):
+                note = 'Review only. Python and Java recovery requires files directly in the project folder.'
             else:
                 note = 'Review only. For tests and recovery, record one language with its tests.'
             self.review_note.configure(text=note)
@@ -309,7 +316,9 @@ class Desktop:
         self.status.configure(text='Example   /   Read-only' if demo else s['state'].capitalize())
         if s.get('claudeLinked'):
             self.status.configure(text='Recording   /   Claude hooks ready')
-        self.subtitle.configure(text='   /   '.join(s['files']))
+        runner = RUNNERS.get(s.get('runner'))
+        prefix = runner+'   /   ' if runner and runner!='Built-in' else ''
+        self.subtitle.configure(text=prefix+'   /   '.join(s['files']))
         counts = f"{len(s['events'])} checkpoints"
         if s['pythonOnly'] or s.get('javaTestable') or s.get('nodeTestable'):
             counts += f"   ·   {len(s['runs'])} test runs"
@@ -391,39 +400,98 @@ class Desktop:
     def choose_files(self, data):
         w = self.dialog('Open folder')
         root = data['root']
-        label(w, Path(root).name, 15, INK, True).pack(fill='x')
-        label(w, 'Select files in this folder (.py, .java, .js or .ts).\n'
-                 'For recovery, choose one language with its tests.\n'
-                 'Python uses test_*.py. Java uses *Test.java with a main method\n'
-                 'and assertions in the default package (JDK 17+).\n'
-                 'Use *.test.js or *.test.ts with node:test (Node.js 22.18+).',
-              10,MUTED,justify='left').pack(fill='x',pady=8)
-        items = tk.Listbox(w,selectmode='multiple',height=9,width=62,exportselection=False,
+        head = box(w)
+        head.pack(fill='x')
+        runners = ['auto'] + [r for r in ('vitest','jest') if r in data.get('runners',[])]
+        runner = ttk.Combobox(head,state='readonly',width=12,values=[RUNNERS[r] for r in runners])
+        runner.current(0)
+        runner.pack(side='right')
+        label(head,'Test runner',10,MUTED).pack(side='right',padx=8)
+        label(head,Path(root).name,15,INK,True,width=20).pack(side='left',fill='x',expand=True)
+        help_text = label(w,'',10,MUTED,justify='left',wraplength=595)
+        help_text.pack(fill='x',pady=8)
+
+        def explain(event=None):
+            if runner.current()==0:
+                hint = ('Use test_*.py or *Test.java in the root, or .test.js / .test.ts with node:test.\n'
+                        'Built-in checks use selected files only. Choose installed Jest or Vitest for React.')
+            else:
+                hint = (runner.get()+' runs .test and .spec files in Node using your installed dependencies.\n'
+                        'Include imported files. Checks use temporary copies and skip project configuration.')
+            help_text.configure(text=hint)
+        runner.bind('<<ComboboxSelected>>',explain)
+        explain()
+
+        search = box(w)
+        search.pack(fill='x',pady=(0,6))
+        label(search,'Find files',10,INK,True).pack(side='left')
+        query = tk.StringVar(w)
+        field = ttk.Entry(search,textvariable=query)
+        field.pack(side='left',fill='x',expand=True,padx=10)
+        field.focus_set()
+        only_selected = tk.BooleanVar(w)
+        ttk.Checkbutton(search,text='Selected only',variable=only_selected).pack(side='right')
+        panel = box(w,WHITE)
+        panel.pack(fill='both',expand=True)
+        items = tk.Listbox(panel,selectmode='multiple',height=10,width=67,exportselection=False,
                            relief='flat',bg=WHITE,fg=INK,font=(MONO,11),selectbackground=TEAL)
-        items.pack(fill='x')
-        for name in data['files']:
-            items.insert('end',name)
-        if not data['files']:
-            label(w,'No eligible files in this folder.',10,'#a02d3e').pack()
-        label(w,'Stores the selected source locally under ~/.codetwin/desktop.\n'
-                'Exclude secrets. Fast saves may merge into one checkpoint.\n'
-                'Limit per file 128 KiB, total 256 KiB. Recording stops at 120 checkpoints.',
-                9, MUTED, justify='left').pack(fill='x',pady=10)
+        horizontal = ttk.Scrollbar(panel,orient='horizontal',command=items.xview)
+        horizontal.pack(side='bottom',fill='x')
+        vertical = ttk.Scrollbar(panel,command=items.yview)
+        vertical.pack(side='right',fill='y')
+        items.configure(xscrollcommand=horizontal.set,yscrollcommand=vertical.set)
+        items.pack(fill='both',expand=True)
+        counts = label(w,'',9,TEAL,True)
+        counts.pack(fill='x',pady=(5,0))
+        chosen = set()
+        visible = []
+
+        def remember(event=None):
+            chosen.difference_update(visible)
+            chosen.update(visible[i] for i in items.curselection())
+            text = f'{len(chosen)} selected   /   {len(visible)} shown   /   {len(data["files"])} files'
+            counts.configure(text=text if data['files'] else 'No supported files found in this folder.')
+
+        def filter_files(*_):
+            remember()
+            term = query.get().strip().replace('\\','/').casefold()
+            selected = only_selected.get()
+            visible[:] = [n for n in data['files'] if (not selected or n in chosen) and term in n.casefold()]
+            items.delete(0,'end')
+            if visible:
+                items.insert('end',*visible)
+            for i,name in enumerate(visible):
+                if name in chosen:
+                    items.selection_set(i)
+            items.xview_moveto(0)
+            remember()
+
+        items.bind('<<ListboxSelect>>',remember)
+        query.trace_add('write',filter_files)
+        only_selected.trace_add('write',filter_files)
+        filter_files()
+        label(w,'Selected source is saved in ~/.codetwin/desktop. Exclude secrets. Fast saves may merge.\n'
+                'Limits   128 KiB per file   /   256 KiB total   /   120 checkpoints',
+                9,MUTED,justify='left').pack(fill='x',pady=(4,9))
 
         def start():
-            names = [items.get(i) for i in items.curselection()]
+            remember()
+            names = [n for n in data['files'] if n in chosen]
             if not names:
                 messagebox.showinfo('Select files','Select at least one source file.',parent=w)
                 return
+            selected_runner = runners[runner.current()]
             w.destroy()
-            self.request('start',root=root,names=names)
+            self.request('start',root=root,names=names,runner=selected_runner)
         button(w,'Start recording',start,TEAL,WHITE).pack(fill='x')
         if not data['sessions']:
             return
-        label(w,'SAVED SESSIONS',9,MUTED,True).pack(fill='x',pady=(16,6))
-        past = ttk.Combobox(w,state='readonly',values=[stamp(s,True) for s in data['sessions']])
+        row = box(w)
+        row.pack(fill='x',pady=(12,0))
+        label(row,'Saved sessions',9,MUTED,True).pack(side='left')
+        past = ttk.Combobox(row,state='readonly',values=[stamp(s,True) for s in data['sessions']])
         past.current(0)
-        past.pack(fill='x')
+        past.pack(side='left',fill='x',expand=True,padx=8)
         def pick(delete=False):
             index = past.current()
             if delete and not messagebox.askyesno('Delete recording?',
@@ -431,9 +499,7 @@ class Desktop:
                 return
             w.destroy()
             self.request('delete' if delete else 'open',root=root,start=data['sessions'][index],approved=delete)
-        row = box(w)
-        row.pack(fill='x',pady=(8,0))
-        button(row,'Open read-only',pick).pack(side='left')
+        button(row,'Open read-only',pick).pack(side='left',padx=(0,8))
         button(row,'Delete recording',lambda:pick(True)).pack(side='right')
 
     def scope_example(self, changed=()):
@@ -570,7 +636,13 @@ class Desktop:
         message = explanation[op]+'\n\n'+', '.join(s['files'])
         if op in ('apply','undo'):
             message += '\n\nSave all editor buffers first. CodeTwin cannot see unsaved changes. Reload the editor after this operation.'
-        if op!='undo' and s.get('nodeLanguage'):
+        if op!='undo' and s.get('runner') in ('jest','vitest'):
+            runner = RUNNERS[s['runner']]
+            message += (f'\n\n{runner} will run the selected tests in Node with your installed '
+                        'dependencies. CodeTwin uses temporary copies and skips project configuration. '
+                        'Run only trusted code. Tests and dependencies run with your account permissions '
+                        'and can access files outside those folders.')
+        elif op!='undo' and s.get('nodeLanguage'):
             language = s['nodeLanguage']
             message += (f'\n\nCodeTwin will run your {language} files with node:test in temporary '
                         'folders using Node.js 22.18+. Run only trusted code. Tests run with your '

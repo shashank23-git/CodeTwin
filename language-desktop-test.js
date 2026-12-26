@@ -50,21 +50,21 @@ async function test() {
   const source = {
     'Pricing.java': 'class Pricing { int delivery(int total) { return total >= 500 ? 0 : 40; } }\n',
     'checkout.js': 'export function checkout(total) { return total; }\n',
-    'coupon.ts': 'export function coupon(total: number): number { return total - 50; }\n',
+    'src/coupon.ts': 'export function coupon(total: number): number { return total - 50; }\n',
     'tax.py': 'def tax(total):\n    return total * 0.1\n'
   }
   const names = Object.keys(source).sort()
   const save = file => fs.writeFileSync(path.join(root, file), source[file])
   try {
-    fs.mkdirSync(root)
+    fs.mkdirSync(path.join(root, 'src'), {recursive:true})
     names.forEach(save)
     for (const name of ['.env', 'notes.txt', 'settings.json', 'checkout.js.bak'])
       fs.writeFileSync(path.join(root, name), 'excluded')
-    fs.mkdirSync(path.join(root, 'nested'))
-    fs.writeFileSync(path.join(root, 'nested', 'hidden.ts'), '')
+    fs.mkdirSync(path.join(root, 'node_modules'))
+    fs.writeFileSync(path.join(root, 'node_modules', 'hidden.ts'), '')
     fs.writeFileSync(path.join(root, 'large.java'), Buffer.alloc(128 * 1024 + 1, 32))
     assert.deepEqual((await send('list', {root})).files.sort(), names)
-    for (const name of ['nested/hidden.ts', 'notes.txt', '../escape.js'])
+    for (const name of ['node_modules/hidden.ts', 'notes.txt', '../escape.js'])
       await send('start', {root, names: [name]}, /./)
     const initial = await send('start', {root, names})
     assert.equal(initial.pythonOnly, false)
@@ -89,7 +89,7 @@ async function test() {
     // Send fixture events through the actual session hook programs.
     const {settings} = await send('claudeConnect', {approved: true, scope: 'checkout.js:checkout'})
     const {hooks} = JSON.parse(fs.readFileSync(settings, 'utf8'))
-    const edit = {file_path: path.join(root, 'coupon.ts'), old_string: 'total - 50', new_string: 'total - 25'}
+    const edit = {file_path: path.join(root, 'src', 'coupon.ts'), old_string: 'total - 50', new_string: 'total - 25'}
     function hook(phase) {
       const handler = hooks[phase].find(row => new RegExp(row.matcher).test('Edit')).hooks[0]
       const payload = {session_id: 'mixed', tool_use_id: 'edit-1', hook_event_name: phase,
@@ -99,10 +99,10 @@ async function test() {
       })
     }
     hook('PreToolUse')
-    source['coupon.ts'] = source['coupon.ts'].replace(edit.old_string, edit.new_string)
-    save('coupon.ts')
+    source['src/coupon.ts'] = source['src/coupon.ts'].replace(edit.old_string, edit.new_string)
+    save('src/coupon.ts')
     hook('PostToolUse')
-    const point = await observed(3, 'coupon.ts', 'AI · Claude')
+    const point = await observed(3, 'src/coupon.ts', 'AI · Claude')
     assert.equal(point.claude.tool, 'Edit')
     assert.match(point.claude.lines.join('\n'), /Outside scope/)
     assert.match((await send('compare', {point: 3})).diff, /total - 25/)
