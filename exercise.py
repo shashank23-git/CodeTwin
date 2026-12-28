@@ -5,13 +5,17 @@ import re
 import contextlib
 import io
 import json
+import os
 import sys
+import threading
 from pathlib import Path
 
 # The isolated interpreter omits the script directory from its import path.
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
+
+CASE_SECONDS = 3
 
 
 class Discard:
@@ -255,7 +259,7 @@ def step_clue(task, args, previous, current, line):
     return None
 
 
-def review(text, name):
+def review(text, name, *, on_timeout=None):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
@@ -316,6 +320,30 @@ def review(text, name):
             return observe
         got = error = None
         after = tuple(list(a) if type(a) is list else a for a in args)
+        inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
+        if len(args) == 2:
+            inputs += f", target={args[1]}"
+        call = (info.get("symbol") or name) + "(" + ", ".join(map(repr, args)) + ")"
+
+        def timed_out():
+            # Copy the live trace before formatting. Only the isolated worker
+            # has permission to end its process, never an importing caller.
+            steps = trace.copy()
+            first = "What must change for this call to finish?"
+            second = ("Compare the last two iterations. Does the search interval shrink every time?"
+                      if name == "binary_search" else
+                      "Which values repeat in the trace instead of moving toward the stopping condition?")
+            on_timeout(dict(**info, approach=approach, input=inputs, expected="a result",
+                            actual="no result", category="timeout", passed=False,
+                            message=f"{approach} \u00b7 {call} did not finish within {CASE_SECONDS} seconds.",
+                            hint=first, hints=[first, second], trace=steps))
+
+        # A one-line infinite loop may never deliver another Python line event.
+        timer = None
+        if on_timeout is not None:
+            timer = threading.Timer(CASE_SECONDS, timed_out)
+            timer.daemon = True
+            timer.start()
         try:
             # Each test gets a fresh instance and independent input values.
             fn = getattr(owner(), definition.name) if method else target
@@ -338,6 +366,9 @@ def review(text, name):
         finally:
             sys.settrace(None)
             root_frame = None
+            if timer is not None:
+                timer.cancel()
+                timer.join()
         check = (original_assessment(name, args, got, error) if name in ORIGINAL
                  else assess(name, args, got, after, error))
         ok, expected, category, first, second = check
@@ -356,10 +387,6 @@ def review(text, name):
             found = error or display(got)
             if name == "move_zeroes":
                 found = display(after[0], 140) + ", returned " + found
-            inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
-            if len(args) == 2:
-                inputs += f", target={args[1]}"
-            call = (info.get("symbol") or name) + "(" + ", ".join(map(repr, args)) + ")"
             return dict(**info, message=f"{approach} \u00b7 {call} \u00b7 expected {expected}, got {found}",
                         approach=approach, input=inputs, expected=expected,
                         actual=found, category=category, passed=False, hint=first,
@@ -369,11 +396,18 @@ def review(text, name):
 
 
 if __name__ == "__main__":
+    def stop_worker(result):
+        # Student code is still running on the main thread. Return exactly one
+        # complete response to the parent before terminating this worker.
+        print(json.dumps(result), file=sys.__stdout__, flush=True)
+        os._exit(0)
+
     # Standalone callers may keep their input pipe open for the whole run.
     sys.stdin = io.StringIO()
     with contextlib.redirect_stdout(Discard()), contextlib.redirect_stderr(Discard()):
         try:
-            result = review(Path("student.py").read_text(encoding="utf8"), sys.argv[1])
+            result = review(Path("student.py").read_text(encoding="utf-8-sig"), sys.argv[1],
+                            on_timeout=stop_worker)
         except Exception as problem:
             result = dict(task=sys.argv[1], category="load_error",
                           message=f"Cannot load this exercise ({type(problem).__name__}). Use a self-contained function.")
