@@ -3,6 +3,7 @@ import __future__
 import ast
 import re
 import contextlib
+import io
 import json
 import sys
 from pathlib import Path
@@ -340,7 +341,7 @@ def review(text, name):
         if "detected" in info and (not hasattr(target, "__code__") or
                                    target.__code__.co_firstlineno != definition.lineno):
             return dict(**info, category="definition", message="The exercise was reassigned. Keep its original definition.")
-    except Exception as problem:
+    except (Exception, SystemExit) as problem:
         return dict(**info, category="load_error",
                     message=f"Cannot load this exercise ({type(problem).__name__}). Use a self-contained function.")
     cases = EXERCISES[name]
@@ -371,7 +372,7 @@ def review(text, name):
             fn = getattr(owner(), definition.name) if method else target
             sys.settrace(observe)
             got = fn(*after)
-        except Exception as e:
+        except (Exception, SystemExit) as e:
             error = type(e).__name__
             # Python tracing emits a return event even when an exception
             # unwinds the function. Report the real student source line.
@@ -392,6 +393,14 @@ def review(text, name):
                  else assess(name, args, got, after, error))
         ok, expected, category, first, second = check
         if not ok:
+            if error in ("EOFError", "SystemExit"):
+                category = "runtime_error"
+                if error == "EOFError":
+                    first = "Where does the function wait for keyboard input?"
+                    second = "Which function arguments already contain the test input?"
+                else:
+                    first = "Which line stops the entire program?"
+                    second = "How can the function send its result back to the caller and let the next case run?"
             if clue and (category == clue[0] or (clue[0] == "search_window" and
                          category in ("search_interval", "search_boundary", "zero_target"))):
                 second = clue[1]
@@ -411,6 +420,8 @@ def review(text, name):
 
 
 if __name__ == "__main__":
+    # Standalone callers may keep their input pipe open for the whole run.
+    sys.stdin = io.StringIO()
     with contextlib.redirect_stdout(Discard()), contextlib.redirect_stderr(Discard()):
         try:
             result = review(Path("student.py").read_text(encoding="utf8"), sys.argv[1])

@@ -1,7 +1,42 @@
 """Exercise the recognizer and the full review path with student-style submissions."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from exercise import EXERCISES, NAMES, review
+
+
+class RunnerTests(unittest.TestCase):
+    def run_student(self, source):
+        script = Path(__file__).with_name("exercise.py").resolve()
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "student.py").write_text(source, encoding="utf8")
+            with subprocess.Popen([sys.executable, "-I", "-B", str(script), "auto"],
+                                  cwd=directory, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True) as child:
+                try:
+                    child.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    self.fail("The exercise worker stalled")
+                self.assertEqual(child.returncode, 0)
+                return json.load(child.stdout)
+
+    def test_input_with_open_pipe(self):
+        r = self.run_student("def twoSum(a, t): input()")
+        self.assertEqual((r["category"], r["actual"]), ("runtime_error", "EOFError"))
+        self.assertIn("arguments", r["hints"][1])
+
+    def test_exit_keeps_a_result_and_source_line(self):
+        r = self.run_student("def twoSum(a, t):\n exit()")
+        self.assertEqual((r["category"], r["actual"]), ("runtime_error", "SystemExit"))
+        self.assertEqual(r["trace"][-1], "SystemExit on line 2")
+        self.assertIn("caller", r["hints"][1])
+        r = review("raise SystemExit\ndef twoSum(a,t): return []", "auto")
+        self.assertEqual(r["category"], "load_error")
 
 
 class RecognitionTests(unittest.TestCase):
