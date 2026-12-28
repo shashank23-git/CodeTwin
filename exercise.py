@@ -256,7 +256,7 @@ def display(value, limit=160):
     # Rendering a local or a result must never make a correct program fail.
     try:
         return repr(value)[:limit]
-    except Exception:
+    except (Exception, SystemExit):
         return "<" + type(value).__name__[:50] + " omitted>"
 
 
@@ -269,14 +269,19 @@ def snapshot(frame):
             small[key] = value[:48]
         elif type(value) in (list, tuple) and all(type(x) in (int, bool, float, str) for x in value[:10]):
             small[key] = [x[:16] if type(x) is str else x for x in value[:10]]
+        elif type(value) is set and len(value) <= 10:
+            if all(type(x) in (int, bool, float, str) and
+                   (type(x) is not int or x.bit_length() <= 64) and
+                   (type(x) is not str or len(x) <= 20) for x in value):
+                small[key] = value
         elif type(value) is dict:
             # Show only small scalar entries. Avoid calling custom repr methods.
             entries = {}
             for k, v in value.items():
-                if type(k) not in (int, str) or type(v) not in (int, str, bool, float):
+                if type(k) not in (int, str, bool, float) or type(v) not in (int, str, bool, float):
                     break
                 entries[k[:20] if type(k) is str else k] = v[:20] if type(v) is str else v
-                if len(entries) == 8:
+                if len(entries) == 10:
                     break
             if entries or not value:
                 small[key] = entries if len(entries) == len(value) else f"{display(entries, 80)} ..."
