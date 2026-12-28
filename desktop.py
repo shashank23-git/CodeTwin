@@ -982,7 +982,14 @@ class Desktop:
             if r.get('hint') and messagebox.askyesno('Exercise',text+'\n\nWould you like a hint?',parent=self.win):
                 text += '\n\n'+r['hint']
                 self.show('Exercise review',text)
-                if messagebox.askyesno('Hint',r['hint']+'\n\nShow the variable trace?',parent=self.win):
+                latest = r['hint']
+                for hint in r.get('hints', [])[1:]:
+                    if not messagebox.askyesno('Hint',latest+'\n\nShow the next hint?',parent=self.win,default='no'):
+                        break
+                    latest = hint
+                    text += '\n\n'+hint
+                    self.show('Exercise review',text)
+                if r.get('trace') and messagebox.askyesno('Hint',latest+'\n\nShow the variable trace?',parent=self.win):
                     self.show('Exercise review',text+'\n\n'+'\n'.join(r['trace']))
         else:
             self.update(r)
