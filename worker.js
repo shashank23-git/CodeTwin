@@ -26,6 +26,9 @@ async function run(files,python,token,exercise) {
           err.killed?'Test cancelled or timed out.':'Python test runner failed. Check imports and test setup.'))
         try {resolve(JSON.parse(out.trim()))} catch {reject(Error('Unreadable test result. Check for import-time output.'))}
       })
+      // There is no terminal feeding this pipe. A submission that reads
+      // stdin must see EOF instead of blocking the review until timeout.
+      sub.stdin?.end()
       const listener=token?.onCancellationRequested(()=>sub.kill('SIGKILL'))
     })
   } finally {
