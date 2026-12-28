@@ -152,10 +152,14 @@ class LiveReview {
     return Object.keys(point.files).every(n=>disk[n]===point.files[n])
   }
   // A manual run or verified repair can satisfy the outstanding live check.
-  accept(point,result,manual=false) {
+  // Exercise requests must also match the selected file and task.
+  accept(point,result,manual=false,exercise) {
     const project=this.options?.mode==='tests'
     if (manual) {
-      if (!project) return
+      if (exercise) {
+        if (this.options?.mode!=='exercise' || this.options.name!==exercise.name ||
+            this.options.task!==exercise.task) return
+      } else if (!project) return
       this.sync()
       if (point!==this.point) return
     }
@@ -168,7 +172,9 @@ class LiveReview {
         feedback.hints=[match.hint,...feedback.hints]
       }
     }
-    if (manual && previous?.point===point && feedback.primary && feedback.primary===previous.view.primary)
+    const sameFailure=project ? feedback.primary && feedback.primary===previous?.view.primary :
+      feedback.streak>1 && previous?.point.files[this.options.name]===point.files[this.options.name]
+    if (manual && sameFailure && (!project || previous.point===point))
       feedback.streak=previous.view.streak
     if (feedback.status!=='incomplete' && project && !manual) this.store(point,result)
     this.feedback={...this.options,point:point.id,...feedback}

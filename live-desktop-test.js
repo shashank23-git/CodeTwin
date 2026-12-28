@@ -96,6 +96,26 @@ async function test() {
     assert.equal((await send('open',{root,start:student.start})).live,null)
     await send('liveStart',exercise,true)
 
+    // The equivalent one-shot check can finish before the live debounce.
+    // Its result must satisfy the queued request without running twice.
+    const counted = wrong.replace('.write_text("exercise\\n", encoding="utf8")',
+      '.open("a", encoding="utf8").write("exercise\\n")')
+    save('student.py',counted)
+    await send('start',{root,names:['student.py']})
+    await send('liveStart',exercise)
+    const once = await send('exercise',exercise)
+    assert.equal(once.passed,false)
+    assert.equal((await send('state')).live.status,'failed')
+    await delay(1800)
+    assert.deepEqual(executions(),['exercise'])
+    await send('exercise',exercise)
+    const watched = (await send('state')).live
+    assert.equal(watched.streak,1,'A rerun is not another edit')
+    await send('exercise',{...exercise,task:'two_sum'})
+    assert.deepEqual((await send('state')).live,watched,'Other tasks must not replace the watched result')
+    await send('stop')
+    fs.unlinkSync(marker)
+
     // A student can replace the problem in the same editor tab. Detect it
     // from each saved copy without carrying over the prior attempt streak.
     const binary = 'def binary_search(nums, target):\n    return -1\n'
