@@ -49,7 +49,10 @@ async function test(){
  const short=await check('def second_largest(a):\n if len(a)<3: return None\n b=sorted(set(a))\n if len(b)>1: return b[-2]')
  assert.equal(short.input,'nums=[2, 7]')
  assert.equal(short.expected,'2')
- assert.equal(short.passed,false)
+ failure(short,'two_distinct')
+ const zero=await check('def second_largest(a):\n if len(set(a))>1: return sorted(set(a))[-2] or None')
+ failure(zero,'zero_candidate')
+ assert.equal(zero.expected,'0')
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
