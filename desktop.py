@@ -139,6 +139,8 @@ class Desktop:
         side.pack_propagate(False)
         self.tools['live'] = button(side, 'Live review', self.live_review, TEAL, WHITE)
         self.tools['live'].pack(fill='x', padx=14, pady=(14, 6))
+        self.tools['impact'] = button(side, 'Review changes', self.impact, RAIL, WHITE)
+        self.tools['impact'].pack(fill='x', padx=14, pady=(0, 6))
         self.live_panel = box(side, WHITE)
         self.live_status = label(self.live_panel, '', 10, TEAL, True)
         self.live_status.pack(fill='x', padx=10, pady=(8, 4))
@@ -275,7 +277,9 @@ class Desktop:
         else:
             self.review_note.pack_forget()
             self.recovery_bar.pack(fill='x')
+        events = s['events']
         allowed = dict(checkpoint=recording,pause=recording or paused,stop=recording or paused,
+            impact=testable and len(events)>1 and events[-2]['segment']==events[-1]['segment'],
             apply=recovery and recording and self.showing_preview and s.get('canApply'),
             reject=recovery and self.showing_preview,
             undo=recovery and recording and s.get('canUndo'),test=testable,preview=testable and len(s['events'])>1,
@@ -288,14 +292,15 @@ class Desktop:
         self.tools['pause'].configure(text='Resume' if paused else 'Pause')
         self.tools['claude'].configure(text='Claude link' if s.get('claudeLinked') else 'Link Claude',
                                        fg=LIME if s.get('claudeLinked') else WHITE)
-        self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise') else 'disabled')
+        self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise','impact') else 'disabled')
 
     def request(self, op, fn=None, **data):
         if self.busy or self.client.closed:
             return
         self.busy = op
         self.enable()
-        self.note.configure(text='Working locally   /   '+op.capitalize()+'…')
+        self.note.configure(text='Comparing tests in temporary copies…' if op=='impact'
+                            else 'Working locally   /   '+op.capitalize()+'…')
         def done(value):
             self.busy = ''
             self.note.configure(text='Ready   /   Saved files only')
@@ -760,15 +765,56 @@ class Desktop:
         self.exercise_picker(w, check)
         button(w, 'Cancel', w.destroy, BG).pack(pady=(8, 0))
 
+    def impact(self):
+        events = self.current['events']
+        latest = events[-1]
+        earlier = [e for e in events[:-1] if e['segment']==latest['segment']]
+        if not earlier:
+            return
+        w = self.dialog('Review changes')
+        label(w, 'Did earlier tests catch a regression?', 13, INK, True).pack(fill='x')
+        label(w, 'Compare from', 10, MUTED).pack(fill='x', pady=(14, 3))
+
+        def describe(e):
+            return f"#{e['id']}    {stamp(e['at'])}    {e['origin']}    /    {e['reason']}"
+
+        source = ttk.Combobox(w, state='readonly', width=58, values=[describe(e) for e in earlier])
+        source.current(0)
+        source.pack(fill='x')
+        label(w, 'Through the latest checkpoint', 10, MUTED).pack(fill='x', pady=(10, 3))
+        label(w, describe(latest), 10, INK, True).pack(fill='x')
+        label(w, 'Run both versions with their own tests. If the tests changed, also check '
+                 'the latest code against the earlier tests. CodeTwin leaves project files unchanged.',
+              10, MUTED, wraplength=430, justify='left').pack(fill='x', pady=14)
+        row = box(w)
+        row.pack(fill='x')
+
+        def compare():
+            baseline = earlier[source.current()]['id']
+            w.destroy()
+            if self.current['events'][-1] != latest:
+                self.error('The latest checkpoint changed. Open Review changes again.')
+                return
+            self.run('impact', baseline=baseline, latest=latest['id'])
+
+        button(row, 'Run comparison', compare, TEAL, WHITE).pack(side='left')
+        button(row, 'Cancel', w.destroy, BG).pack(side='right')
+
     def run(self, op, **extra):
         s = self.current
         explanation = {
           'test':'Run tests on the latest recorded version.',
+          'impact':'Compare saved versions.',
           'exercise':'Execute the selected exercise from the latest recorded version.',
           'preview':'Replay from the first checkpoint of the current segment and verify a repair in temporary copies.',
           'apply':'Write the proposed change to disk and rerun tests. A restore point is saved before writing.',
           'undo':'Restore the previous file on disk if it still matches the last repair.'}
         message = explanation[op]+'\n\n'+', '.join(s['files'])
+        if op=='impact':
+            message = (f"Run up to three test suites using code and tests from checkpoints "
+                       f"#{extra['baseline']} and #{extra['latest']} in temporary copies?\n\n"
+                       "Only continue if you trust both versions. They run with your account permissions "
+                       "and can access files outside the project.\n\n"+', '.join(s['files']))
         if op=='exercise' and extra.get('task')=='auto':
             message = ('Auto-detect an exercise in '+extra['name']+' at the latest checkpoint. '
                        'If recognized, the entire Python file will run once with your account permissions.')
@@ -793,7 +839,7 @@ class Desktop:
                         'and run each *Test.java main method with assertions enabled. '
                         'Run only trusted code. Java runs with your account permissions '
                         'and can access files outside those folders.')
-        elif op!='undo':
+        elif op not in ('undo','impact'):
             message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
         if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):
             return
@@ -809,6 +855,9 @@ class Desktop:
                                      'Check the diff above before applying. Only saved files can be verified.')
             self.current['canApply'] = r['canApply']
             self.show(r['reason'],text,True)
+        elif op=='impact':
+            summary = f"Changes   /   #{r['baseline']} to #{r['checkpoint']}"
+            self.show(r['headline'], summary+'\n\n'+'\n'.join(r['lines']))
         elif op=='test':
             tests = [f"{'UNKNOWN' if r['status']=='incomplete' else 'FAIL' if t in r['failed'] else 'PASS'}   {t}"
                      for t in r['tests']]

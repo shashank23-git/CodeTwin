@@ -123,6 +123,30 @@ def check():
             wait(lambda: 'Outside scope' in ui.heading['text'])
             assert 'AI · Claude' in ui.events.get(0)
             assert 'delivery_fee' in ui.body.get('1.0','end')
+            # A change to the test itself can hide a delivery regression.
+            test_file = root / 'test_checkout.py'
+            f.write_bytes(original.replace(b'>= 500', b'> 500'))
+            test_file.write_bytes(test_file.read_bytes().replace(b'total(500), 500', b'total(500), 540'))
+            wait(lambda: ui.events.size()>=4 and not ui.client.pending and
+                 'total(500), 540' in ui.body.get('1.0','end'))
+            ui.tools['impact'].invoke()
+            with patch.object(desktop.messagebox, 'askyesno', return_value=False) as ask:
+                button_named('Run comparison').invoke()
+                assert ask.call_args.kwargs['default']=='no'
+                assert 'account permissions' in ask.call_args.args[1]
+                assert not ui.busy
+            ui.tools['impact'].invoke()
+            source = find(win, lambda widget: isinstance(widget,desktop.ttk.Combobox))
+            assert source.current()==0 and source.get().startswith('#0 ')
+            with patch.object(desktop.messagebox, 'askyesno', return_value=True):
+                button_named('Run comparison').invoke()
+                assert ui.busy=='impact' and ui.cancel['state']=='normal'
+            wait(lambda: ui.heading['text']=='Updated tests no longer flag a regression')
+            report = ui.body.get('1.0','end')
+            for detail in ('test_boundary', 'test_member', 'Outside scope',
+                           'total(500), 500', 'total(500), 540', 'Earlier code with earlier tests'):
+                assert detail in report, report
+            assert b'total(500), 540' in test_file.read_bytes()
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
             assert not settings.exists() and not ui.current['claudeLinked']

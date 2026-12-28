@@ -6,6 +6,7 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { createHash } = require('node:crypto')
 const { scopeReport } = require('./scope-report')
+const { reviewChanges } = require('./impact')
 const { LiveReview } = require('./live-review')
 const { Recorder, listFiles } = require('./desktop-recorder')
 const { checkedScope } = require('./source-files')
@@ -276,6 +277,23 @@ async function handle(q){
         r.message='Detected '+label+'\n'+r.message
       }
       return r
+    }
+    if(q.op==='impact'){
+      need(q.latest===last.id,'The latest checkpoint changed. Review the new version first.')
+      need(Number.isInteger(q.baseline)&&q.baseline>=0&&q.baseline<last.id,'Choose an earlier checkpoint.')
+      const mode=s.state
+      const points=s.events.slice(q.baseline)
+      const result=await reviewChanges(points,execute,active,()=>{
+        need(s.state===mode&&s.events.at(-1)===last,'Recording changed. Review the new version first.')
+        fresh(last)
+      })
+      if(result.testEdits.length){
+        const pick=p=>Object.fromEntries(result.testEdits.map(n=>[n,p.files[n]]))
+        const delta=diff(pick(points[0]),pick(last)).split('\n')
+        result.lines.push('','Changes to the test files',...delta.slice(0,80))
+        if(delta.length>80)result.lines.push('Open the relevant checkpoint for more details.')
+      }
+      return result
     }
     if(q.op==='test'){
       const r=await execute(last.files,active)

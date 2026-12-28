@@ -73,7 +73,25 @@ class LiveReview {
   constructor(makeToken,store) {
     this.makeToken=makeToken
     this.store=store
-    this.view=null
+    this.feedback=null
+    this.testNotice=''
+  }
+  // Hooks and manual labels can arrive after a run. Decorate the raw
+  // feedback at display time so a relabel never executes code again.
+  get view() {
+    const {point,feedback}=this
+    if (!point || feedback?.mode!=='tests' || feedback.point!==point.id ||
+        feedback.status==='waiting' || feedback.status==='checking') return feedback
+    const lines=[]
+    if (this.testNotice) lines.push(this.testNotice)
+    if (point.manualLabel) {
+      if (point.origin==='AI (manual)') lines.push('AI edit (manual label)')
+    } else if (point.claude) {
+      const outside=point.claude.lines?.some(row=>row.endsWith(' \u00b7 Outside scope'))
+      lines.push(outside?'Claude edit / Outside scope':'Claude edit')
+    }
+    if (!lines.length) return feedback
+    return {...feedback,message:[...lines,feedback.message].join('\n')}
   }
   start(recorder,options,execute) {
     this.stop()
@@ -85,7 +103,8 @@ class LiveReview {
   stop() {
     this.active?.cancel()
     this.recorder=this.previous=this.point=this.options=this.execute=undefined
-    this.view=null
+    this.feedback=null
+    this.testNotice=''
   }
   // Manual checks take priority. Wait for cancelled workers to clean up
   // before starting a different process, including after a quick restart.
@@ -105,20 +124,27 @@ class LiveReview {
     this.active?.cancel()
     this.point=this.recorder.pending ? undefined : point
     this.due=Date.now()+700
-    this.view={...this.options,...empty,status:'waiting',point:point.id,message:'Waiting for a stable save.'}
-    if (!this.point||!this.previous) return
+    this.feedback={...this.options,...empty,status:'waiting',point:point.id,message:'Waiting for a stable save.'}
+    if (!this.point) return
+    if (this.options.mode==='tests') {
+      const first=session.events.find(e=>e.segment===point.segment)
+      const changed=Object.keys(point.files).some(n=>isTest(n) && point.files[n]!==first.files[n])
+      this.testNotice=changed?'Tests changed since #'+first.id+'. Use Review changes to run the original tests.':''
+    }
+    if (this.previous?.point.segment!==point.segment) this.previous=undefined
+    if (!this.previous) return
     // Unrelated saves in an exercise recording and identical manual captures
     // should not re-run the same code or inflate a student's attempt count.
     const old=this.previous.point
     const names=this.options.mode==='exercise'?[this.options.name]:Object.keys(point.files)
-    if (names.every(name=>old.files[name]===point.files[name])) this.view={...this.previous.view,point:point.id}
+    if (names.every(name=>old.files[name]===point.files[name])) this.feedback={...this.previous.view,point:point.id}
   }
   tick(busy) {
     this.sync()
     const point=this.point
-    if (!point||busy||this.running||this.view.status!=='waiting'||Date.now()<this.due) return
+    if (!point||busy||this.running||this.feedback.status!=='waiting'||Date.now()<this.due) return
     const token=this.active=this.makeToken()
-    this.view={...this.view,status:'checking',message:'Checking the saved copy…'}
+    this.feedback={...this.feedback,status:'checking',message:'Checking the saved copy…'}
     this.running=this.check(point,token).finally(()=>{
       this.active=undefined
       this.running=undefined
@@ -146,8 +172,8 @@ class LiveReview {
     if (manual && previous?.point===point && feedback.primary && feedback.primary===previous.view.primary)
       feedback.streak=previous.view.streak
     if (feedback.status!=='incomplete' && project && !manual) this.store(point,result)
-    this.view={...this.options,point:point.id,...feedback}
-    if (feedback.status!=='incomplete') this.previous={point,result,view:this.view}
+    this.feedback={...this.options,point:point.id,...feedback}
+    if (feedback.status!=='incomplete') this.previous={point,result,view:this.feedback}
   }
   async check(point,token) {
     try {
@@ -156,10 +182,10 @@ class LiveReview {
       if (!this.current(point,token)) return
       this.accept(point,result)
     } catch (err) {
-      if (this.current(point,token)) this.view={...this.options,...empty,point:point.id,status:'incomplete',
+      if (this.current(point,token)) this.feedback={...this.options,...empty,point:point.id,status:'incomplete',
         message:String(err.message||'Check failed.').slice(0,360)}
     } finally {
-      if (!token.isCancellationRequested&&this.view?.status==='checking') {
+      if (!token.isCancellationRequested&&this.feedback?.status==='checking') {
         this.point=undefined
         this.sync()
       }

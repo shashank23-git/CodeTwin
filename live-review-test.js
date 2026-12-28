@@ -29,6 +29,54 @@ assert.equal(exerciseFeedback(wrong,attempt).streak,2)
 assert.equal(exerciseFeedback({...wrong,input:'[1,5]'},attempt).streak,1)
 assert.deepEqual(exerciseFeedback({passed:true},attempt).trace,[])
 
+async function checkContext() {
+  const events=[{...before,segment:0},{...after,segment:0}]
+  const recorder={session:{state:'recording',events},read:()=>events.at(-1).files}
+  const runs=[]
+  const review=new LiveReview(()=>({cancel(){this.isCancellationRequested=true}}),p=>runs.push(p.id))
+  let outcome=fail
+  review.start(recorder,{mode:'tests'},async()=>outcome)
+  async function check() {
+    review.sync()
+    review.due=0
+    review.tick(false)
+    await review.running
+    return review.view.message
+  }
+  const original=await check()
+  assert.equal(original, projectFeedback(after,fail).message)
+  // A successful hook arriving after the result can still label this edit.
+  const edit=events.at(-1)
+  edit.claude={tool:'Edit',lines:['Changed \u00b7 fee.js \u00b7 Outside scope']}
+  assert.match(await check(),/^Claude edit \/ Outside scope\nFailing/)
+  edit.manualLabel=true
+  edit.origin='Human (manual)'
+  assert.equal(await check(),original)
+  edit.origin='AI (manual)'
+  assert.match(await check(),/^AI edit \(manual label\)\nFailing/)
+  edit.origin='Unknown'
+  assert.equal(await check(),original)
+  assert.deepEqual(runs,[1])
+
+  outcome=pass
+  const edited={...after.files,'fee.test.js':'new expectation'}
+  events.push({id:2,segment:0,files:edited,claude:{tool:'Write'}})
+  assert.match(await check(),/^Tests changed since #0\. Use Review changes.*original tests\.\nClaude edit\n1 test passed/)
+  assert.equal(review.view.status,'passed')
+  // The warning survives later source changes but the Claude label does not.
+  events.push({id:3,segment:0,files:{...edited,'fee.js':'other'}})
+  assert.match(await check(),/^Tests changed since #0\..*\n1 test passed/)
+  events.push({id:4,segment:0,files:before.files})
+  assert.equal(await check(),'1 test passed.')
+  events.push({id:5,segment:1,files:edited})
+  outcome=fail
+  assert.equal(await check(),original)
+  events.push({id:6,segment:1,files:before.files})
+  assert.match(await check(),/^Tests changed since #5\..*\nFailing/)
+  assert.deepEqual(runs,[1,2,3,4,5,6])
+  review.stop()
+}
+
 async function checkRaces() {
   const recorder={session:{state:'recording',events:[before]},read:()=>before.files}
   const stored=[]
@@ -70,6 +118,6 @@ async function checkRaces() {
   recorder.session.state='paused'
   review.sync()
   assert.equal(review.view,null)
-  console.log('Live feedback passed: boundaries, changed tests, repeated attempts, stale results and restart.')
+  console.log('Live feedback passed: boundaries, changed tests, late attribution, repeated attempts, stale results and restart.')
 }
-checkRaces().catch(e=>{console.error(e);process.exitCode=1})
+checkContext().then(checkRaces).catch(e=>{console.error(e);process.exitCode=1})
