@@ -78,6 +78,14 @@ class RecognitionTests(unittest.TestCase):
         self.assertEqual(r["actual"], "IndexError")
         self.assertEqual(r["category"], "runtime_error")
 
+    def test_placeholders_do_not_produce_counterexamples(self):
+        for body in ("raise NotImplementedError", 'raise NotImplementedError("TODO")', "return ..."):
+            result = review("raise AssertionError()\ndef binarySearch(a,t): " + body, "auto")
+            self.assertEqual(result["category"], "unfinished")
+            self.assertNotIn("passed", result)
+        attempted = review("def binarySearch(a,t):\n if a: raise NotImplementedError()", "auto")
+        self.assertEqual(attempted["category"], "runtime_error")
+
     def test_repeated_index_hint_uses_the_actual_pair(self):
         r = review("def twoSum(a,t): return [0,0]", "auto")
         self.assertIn("reach 9", r["hints"][1])
