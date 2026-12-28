@@ -10,7 +10,10 @@ async function run(files,python,token,exercise) {
   try {
     for(const [name,body] of Object.entries(files)) {
       if(!safeName(name))throw Error('Unsupported file name')
-      await fs.writeFile(path.join(dir,name),body,{flag:'wx',mode:0o600})
+      // ast.parse receives decoded text. Drop a UTF-8 signature only in
+      // the temporary exercise copy, as Python does for imported modules.
+      const source=exercise && name==='student.py' ? body.replace(/^\uFEFF/,'') : body
+      await fs.writeFile(path.join(dir,name),source,{flag:'wx',mode:0o600})
     }
     if(token?.isCancellationRequested) throw Error('Cancelled')
     return await new Promise((resolve,reject)=>{
