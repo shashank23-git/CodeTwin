@@ -9,7 +9,8 @@ class ExerciseCasesTest(unittest.TestCase):
     def test_all_example_answers(self):
         answers = {
             "binary_search": [3, 0, 3, -1, 0, -1, -1, 1, 3, -1, 0, 2],
-            "valid_parentheses": [True, True, True, False, False, False, False, False, True, True],
+            "valid_parentheses": [True, True, True, False, False, False, False, False, True, True,
+                                  False, False, True, False],
             "is_palindrome": [True, False, True, True, True, True, False, True, True, True],
             "max_subarray": [6, -2, 5, -8, 0, 6, 6, 9, 9, 7],
             "move_zeroes": [[1, 3, 12, 0, 0], [1, -2, 4, 0, 0], [0, 0, 0], [3, 2, 1],
@@ -62,6 +63,19 @@ class ExerciseCasesTest(unittest.TestCase):
         for index in (0, 4, -1, True, 1.0):
             self.failure("binary_search", args, index, args)
         self.failure("binary_search", ([], 2), 0, ([], 2), "missing_target")
+
+    def test_braces_and_the_first_invalid_prefix(self):
+        result = review("def valid_parentheses(s):\n"
+                        " pairs = {')':'(', ']':'['}\n"
+                        " stack = []\n"
+                        " for c in s:\n"
+                        "  if c in '([': stack.append(c)\n"
+                        "  elif c in pairs and (not stack or stack.pop()!=pairs[c]): return False\n"
+                        " return not stack", "auto")
+        self.assertEqual(result["category"], "bracket_order")
+        self.assertIn("index 2", result["hints"][1])
+        args = ("[]][[]",)
+        self.failure("valid_parentheses", args, True, args, "unexpected_closer")
 
     def test_strict_return_types(self):
         for name, args, got in (("valid_parentheses", ("()",), 1),

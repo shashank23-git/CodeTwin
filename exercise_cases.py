@@ -10,6 +10,7 @@ CASES = {
     "valid_parentheses": [
         ("()",), ("()[]{}",), ("{[()]}",), ("(]",), ("([)]",), (")(",),
         ("(()",), ("[]]",), ("",), ("[{}([])]",),
+        ("{(})",), ("{{",), ("((()))",), ("[]][[]",),
     ],
     "is_palindrome": [
         ("racecar",), ("hello",), ("abba",), ("Level",), ("a b a!",),
@@ -81,17 +82,23 @@ def _bracket_hints(text, expected):
     if not text:
         return ("empty_brackets", "What remains unmatched in an empty string?",
                 "Can an empty sequence contain a mismatched pair?")
-    if text[0] in ")]}" or text.count(")") + text.count("]") + text.count("}") > len(text) / 2:
-        return ("unexpected_closer", "Which closing bracket has no opening partner?",
-                "What should happen if a closing bracket arrives before any opening bracket?")
-    if text.count("(") + text.count("[") + text.count("{") > len(text) / 2:
-        return ("unclosed_bracket", "Are any opening brackets still waiting at the end?",
-                "Is checking each closing bracket enough to validate the whole string?")
-    if not expected:
-        return ("bracket_order", "Do the matching brackets close in the right order?",
-                "Which opening bracket was most recently left unmatched at the first mismatch?")
-    return ("balanced_brackets", "Which pairs form complete groups here?",
-            "After an inner pair closes, which outer group is still waiting?")
+    if expected:
+        return ("balanced_brackets", "Which pairs form complete groups here?",
+                "After each group closes, which opening brackets are still waiting?")
+    # Locate the first mismatch. Equal totals alone can hide an early closer.
+    partners = {")": "(", "]": "[", "}": "{"}
+    openings = []
+    for index, bracket in enumerate(text):
+        if bracket in "([{":
+            openings.append(bracket)
+        elif not openings:
+            return ("unexpected_closer", "Which closing bracket has no opening partner?",
+                    f"At index {index}, is there an earlier opening bracket still waiting?")
+        elif openings.pop() != partners[bracket]:
+            return ("bracket_order", "Do the matching brackets close in the right order?",
+                    f"At index {index}, which opening bracket was most recently left unmatched?")
+    return ("unclosed_bracket", "Are any opening brackets still waiting at the end?",
+            "Is checking each closing bracket enough to validate the whole string?")
 
 
 def _hints(name, args, got, after, expected):
