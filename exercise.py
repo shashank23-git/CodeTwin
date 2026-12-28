@@ -273,7 +273,7 @@ def review(text, name):
     scope = {"__name__": "student"}
     try:
         # Python practice sites often supply List and other annotation names.
-        flags = __future__.annotations.compiler_flag if info["task"] == "auto" else 0
+        flags = __future__.annotations.compiler_flag
         exec(compile(tree, "student.py", "exec", flags=flags), scope)
         owner = scope["Solution"] if method else None
         target = getattr(owner, definition.name) if method else scope[definition.name]

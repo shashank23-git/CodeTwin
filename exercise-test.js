@@ -79,6 +79,8 @@ async function test(){
  assert.match(lost.hints[1],/After line 6, lo is 0 and hi is 1.*contain 7/)
  const noWindow=await check('def binarySearch(nums,target): return -1','auto')
  assert.doesNotMatch(noWindow.hints[1],/After line/)
+ const typed=await check('def two_sum(nums: List[int], target: int) -> List[int]:\n seen={}\n for i,n in enumerate(nums):\n  if target-n in seen: return [seen[target-n],i]\n  seen[n]=i','two_sum')
+ assert.equal(typed.passed,true,typed.message)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
