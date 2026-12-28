@@ -16,7 +16,7 @@ class ExerciseCasesTest(unittest.TestCase):
             "move_zeroes": [[1, 3, 12, 0, 0], [1, -2, 4, 0, 0], [0, 0, 0], [3, 2, 1],
                             [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0],
                             [1, 0, 0], [3, -2, 4, 0, 0, 0, 0]],
-            "contains_duplicate": [True, False, True, False, False, True, True, True, False, True],
+            "contains_duplicate": [True, False, True, False, False, True, True, True, False, True, True, True],
         }
         self.assertEqual(CASES.keys(), answers.keys())
         original = copy.deepcopy(CASES)
@@ -126,6 +126,12 @@ class ExerciseCasesTest(unittest.TestCase):
         self.assertEqual((result["expected"], result["actual"]), ("-2000", "-1000"))
         self.assertIn("-1000", result["hints"][1])
         self.failure("max_subarray", ([5],), 0, ([5],), "single_item")
+
+    def test_duplicate_need_not_include_the_first_value(self):
+        result = review("def contains_duplicate(a): return bool(a) and a[0] in a[1:]", "auto")
+        self.assertEqual(result["category"], "interior_duplicate")
+        self.assertIn("[7, 4, 9, 4]", result["input"])
+        self.assertTrue(review("def containsDuplicate(a): return len(a)!=len(set(a))", "auto")["passed"])
 
     def test_specific_mistakes(self):
         for name, args, got, category in (

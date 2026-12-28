@@ -31,6 +31,7 @@ CASES = {
     "contains_duplicate": [
         ([1, 2, 3, 1],), ([1, 2, 3, 4],), ([4, 4],), ([],), ([-1],),
         ([-2, 0, -2],), ([0, 1, 0],), ([3, 3, 3],), ([1, -1, 0],), ([5, 5, 3, 2],),
+        ([7, 4, 9, 4],), ([0, -1, -1, 8],),
     ],
 }
 
@@ -165,6 +166,9 @@ def _hints(name, args, got, after, expected):
     if len(data) < 2:
         return ("too_few_items", "How many positions are available in this list?",
                 "Can one position provide evidence of a repeat?")
+    if expected and data.count(data[0]) == 1:
+        return ("interior_duplicate", "Could a repeated value appear entirely after the first position?",
+                "Which positions have you compared with one another after moving past the first number?")
     if expected:
         return ("duplicate_distance", "Do equal values have to be next to each other?",
                 "Did the first comparison decide the result before later values were checked?")
