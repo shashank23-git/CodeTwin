@@ -352,10 +352,11 @@ def review(text, name):
     cases = EXERCISES[name]
     for args in cases:
         trace = []
+        omitted = 0
         clue = prior_line = root_frame = None
         previous = {}
         def observe(frame, event, arg):
-            nonlocal previous, prior_line, clue, root_frame
+            nonlocal previous, prior_line, clue, root_frame, omitted
             if event == "call" and frame.f_code is target.__code__ and root_frame is None:
                 root_frame = frame
             if frame is root_frame and event in ("line", "return"):
@@ -367,7 +368,10 @@ def review(text, name):
             if frame.f_code is target.__code__ and event in ("line", "return"):
                 # Keep the setup and the failing iteration, even for long loops.
                 if len(trace) == 32:
-                    trace[4:6] = ["... earlier steps omitted ..."]
+                    # The first marker displaces two steps. Later replacements
+                    # displace just one step and the old marker.
+                    omitted += 1 if omitted else 2
+                    trace[4:6] = [f"... {omitted} earlier steps omitted ..."]
                 trace.append(f"{event} {frame.f_lineno}   {snapshot(frame)}")
             return observe
         got = error = None
