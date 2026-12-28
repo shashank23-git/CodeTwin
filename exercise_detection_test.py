@@ -28,16 +28,36 @@ class RunnerTests(unittest.TestCase):
         script = Path(__file__).with_name("exercise.py").resolve()
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "student.py").write_text(source, encoding="utf8")
-            with subprocess.Popen([sys.executable, "-I", "-B", str(script), "auto"],
-                                  cwd=directory, stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, text=True) as child:
+            # A full 32-step response can exceed the Windows pipe buffer.
+            with tempfile.TemporaryFile() as output, subprocess.Popen(
+                    [sys.executable, "-I", "-B", str(script), "auto"], cwd=directory,
+                    stdin=subprocess.PIPE, stdout=output) as child:
                 try:
                     child.wait(timeout=12)
                 except subprocess.TimeoutExpired:
                     child.kill()
                     self.fail("The exercise worker stalled")
                 self.assertEqual(child.returncode, 0)
-                return json.load(child.stdout)
+                output.seek(0)
+                return json.load(output)
+
+    def test_one_line_endless_loop_shows_input(self):
+        r = self.run_student("def twoSum(a,t):\n while True: pass")
+        self.assertEqual(r["category"], "timeout")
+        self.assertFalse(r["passed"])
+        self.assertIn("twoSum([2, 7, 11, 15], 9)", r["message"])
+        self.assertEqual(len(r["hints"]), 2)
+
+    def test_binary_search_stalls_on_a_later_case(self):
+        r = self.run_student("def binarySearch(a,t):\n lo,hi=0,len(a)-1\n"
+                             " while lo<=hi:\n  mid=(lo+hi)//2\n"
+                             "  if a[mid]==t: return mid\n"
+                             "  if a[mid]<t: lo=mid\n  else: hi=mid-1\n return -1")
+        self.assertEqual(r["category"], "timeout")
+        self.assertEqual(r["input"], "nums=[2, 4, 6, 8], target=8")
+        self.assertIn("shrink", r["hints"][1])
+        self.assertEqual(len(r["trace"]), 32)
+        self.assertIn("'lo': 2, 'hi': 3", r["trace"][-1])
 
     def test_input_with_open_pipe(self):
         r = self.run_student("def twoSum(a, t): input()")
