@@ -21,6 +21,7 @@ CASES = {
         ([-2, 1, -3, 4, -1, 2, 1, -5, 4],), ([-4, -2, -7],), ([5],),
         ([-8],), ([0, 0],), ([1, 2, 3],), ([5, -10, 6],), ([-3, 1, 2, 6],),
         ([7, 2, -20],), ([4, -1, 4],),
+        ([-10000, -2000, -5000],), ([-6, 4, -7],), ([-5, 0, -3],),
     ],
     "move_zeroes": [
         ([0, 1, 0, 3, 12],), ([1, 0, 0, -2, 4],), ([0, 0, 0],), ([3, 2, 1],),
@@ -145,8 +146,14 @@ def _hints(name, args, got, after, expected):
                 "Did the comparison reach every mirrored pair before returning?")
     if name == "max_subarray":
         if max(data) < 0:
-            return ("nonempty_range", "Can a nonempty range of negative numbers have a zero sum?",
+            if got and got > max(data):
+                return ("range_initialization", "Can any nonempty range beat every value in this negative list?",
+                        f"Could the initial best sum of your search leave {got} as an unreachable result?")
+            return ("nonempty_range", "What happens when every number is negative?",
                     "Which single value gives the best starting candidate here?")
+        if len(data) == 1:
+            return ("single_item", "Which nonempty ranges exist in a one-item list?",
+                    "Does your initial result include the first value even when no loop runs?")
         if got == sum(x for x in data if x > 0):
             return ("contiguous_range", "Did your sum skip any elements between the two endpoints?",
                     "Which negative values lie between the positive numbers you selected?")
