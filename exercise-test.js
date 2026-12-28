@@ -62,6 +62,11 @@ async function test(){
  assert.ok(!crash.trace.at(-2).startsWith('return '))
  const caught=await check('def second_largest(a):\n try: return a[10]\n except IndexError: return 0')
  assert.match(caught.trace.at(-1),/^return 3/)
+ const huge=await check('def second_largest(a):\n sentinel=10**5000\n b=sorted(set(a))\n if len(b)>1: return b[-2]')
+ assert.equal(huge.passed,true)
+ const badRepr=await check('class Result:\n def __repr__(self): raise ValueError()\ndef second_largest(a): return Result()')
+ assert.equal(badRepr.actual,'<Result omitted>')
+ assert.equal(badRepr.passed,false)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
