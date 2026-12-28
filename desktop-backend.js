@@ -6,6 +6,7 @@ const path = require('node:path')
 const readline = require('node:readline')
 const { createHash } = require('node:crypto')
 const { scopeReport } = require('./scope-report')
+const { previewRepair,verifyRepair } = require('./repair')
 const { reviewChanges } = require('./impact')
 const { LiveReview } = require('./live-review')
 const { Recorder, listFiles } = require('./desktop-recorder')
@@ -278,15 +279,27 @@ async function handle(q){
       }
       return r
     }
-    if(q.op==='impact'){
+    if(q.op==='impact'||q.op==='repair'){
+      pending=undefined
       need(q.latest===last.id,'The latest checkpoint changed. Review the new version first.')
       need(Number.isInteger(q.baseline)&&q.baseline>=0&&q.baseline<last.id,'Choose an earlier checkpoint.')
       const mode=s.state
       const points=s.events.slice(q.baseline)
-      const result=await reviewChanges(points,execute,active,()=>{
+      const checkFresh=()=>{
         need(s.state===mode&&s.events.at(-1)===last,'Recording changed. Review the new version first.')
         fresh(last)
-      })
+      }
+      if(q.op==='repair'){
+        const r=await previewRepair(points,execute,active,python,strategy,checkFresh)
+        checkFresh()
+        if(r.verified&&recorder&&s.state==='recording'){
+          pending={last,files:r.files,tests:r.tests,originalFiles:r.originalFiles,originalTests:r.originalTests}
+        }
+        return {verified:r.verified,reason:r.reason,log:r.log,conflicts:r.conflicts,tests:r.tests,
+          originalTests:r.originalTests,checkpoint:last.id,canApply:!!pending,
+          diff:r.files?diff(last.files,r.files):''}
+      }
+      const result=await reviewChanges(points,execute,active,checkFresh)
       if(result.testEdits.length){
         const pick=p=>Object.fromEntries(result.testEdits.map(n=>[n,p.files[n]]))
         const delta=diff(pick(points[0]),pick(last)).split('\n')
@@ -325,8 +338,8 @@ async function handle(q){
       writing=true
       let outcome
       await tx.apply(async()=>{
-        outcome=await execute(proposal.files)
-        return outcome.status==='pass'&&same([...outcome.tests].sort(),[...proposal.tests].sort())
+        outcome=await verifyRepair(proposal,execute)
+        return true
       })
       undo=tx
       const point=core.capture(s,proposal.files,'Verified recovery',Date.now(),true)

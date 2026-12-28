@@ -132,4 +132,4 @@ async function reviewChanges(points,execute,token,checkFresh) {
   return {...result,status,headline,lines}
 }
 
-module.exports={reviewChanges}
+module.exports={reviewChanges,complete,testFile}

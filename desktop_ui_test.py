@@ -147,6 +147,49 @@ def check():
                            'total(500), 500', 'total(500), 540', 'Earlier code with earlier tests'):
                 assert detail in report, report
             assert b'total(500), 540' in test_file.read_bytes()
+            assert ui.tools['preview']['text']=='Preview repair'
+            with patch.object(desktop.messagebox,'askyesno',return_value=False) as ask:
+                ui.tools['preview'].invoke()
+                assert not ui.busy and ask.call_args.kwargs['default']=='no'
+                assert 'original and latest tests' in ask.call_args.args[1]
+
+            # Preserve a later coupon and membership edit in the repair.
+            latest = f.read_bytes().replace(b'return 0\n', b'return 50 if coupon else 0\n', 1)
+            latest = latest.replace(b'free = subtotal', b'free = member or subtotal')
+            f.write_bytes(latest)
+            wait(lambda: 'member or subtotal > 500' in ui.body.get('1.0','end')
+                 and ui.tools['preview']['text']=='Preview recovery' and not ui.client.pending)
+
+            def compare_and_repair():
+                ui.tools['impact'].invoke()
+                source = find(win, lambda widget: isinstance(widget,desktop.ttk.Combobox))
+                source.current(2)  # After Claude restored the original threshold.
+                with patch.object(desktop.messagebox, 'askyesno', return_value=True):
+                    button_named('Run comparison').invoke()
+                    wait(lambda: ui.tools['preview']['text']=='Preview repair')
+                    ui.tools['preview'].invoke()
+                    assert ui.busy=='repair' and ui.cancel['state']=='normal'
+                    wait(lambda: ui.showing_preview and not ui.busy, 120)
+                return ui.body.get('1.0','end')
+
+            report = compare_and_repair()
+            assert 'Conflicting tests' in report and 'test_boundary' in report, report
+            assert 'member or subtotal >= 500' in report and ui.tools['apply']['state']=='disabled'
+            assert latest==f.read_bytes() and b'total(500), 540' in test_file.read_bytes()
+            current_tests = test_file.read_bytes().replace(b'total(500), 540', b'total(501), 501')
+            test_file.write_bytes(current_tests)
+            wait(lambda: 'total(501), 501' in ui.body.get('1.0','end') and not ui.client.pending)
+            report = compare_and_repair()
+            assert 'Original tests' in report and 'Latest tests' in report, report
+            assert ui.tools['apply']['state']=='normal'
+            with patch.object(desktop.messagebox, 'askyesno', return_value=True) as ask:
+                ui.tools['apply'].invoke()
+                assert 'original and latest tests' in ask.call_args.args[1]
+                wait(lambda: ui.tools['undo']['state']=='normal' and not ui.client.pending)
+                assert f.read_bytes()==latest.replace(b'> 500', b'>= 500')
+                ui.tools['undo'].invoke()
+                wait(lambda: ui.tools['undo']['state']=='disabled' and not ui.busy and not ui.client.pending)
+            assert latest==f.read_bytes() and current_tests==test_file.read_bytes()
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
             assert not settings.exists() and not ui.current['claudeLinked']

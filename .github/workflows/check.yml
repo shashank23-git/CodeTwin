@@ -56,6 +56,13 @@ jobs:
           node impact-unit-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node impact-test.js
+      - name: Check repairs against original and latest tests
+        run: |
+          node repair-unit-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node repair-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node repair-language-test.js js ts
       - name: Test the extracted desktop application
         run: |
           python -B pack_desktop.py
@@ -64,6 +71,8 @@ jobs:
       - name: Verify Java recovery in both extracted packages
         run: |
           $env:JAVA_HOME = $env:JAVA_HOME_17_X64
+          node repair-language-test.js java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node java-replay-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node java-worker-test.js

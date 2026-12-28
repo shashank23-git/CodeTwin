@@ -114,6 +114,7 @@ class Desktop:
         window.protocol('WM_DELETE_WINDOW', self.close)
         self.current = {'state': 'idle', 'events': []}
         self.busy, self.polling, self.showing_preview = '', False, False
+        self.repair_range = None
         self.client = Client(window, self.error)
         self.tools = {}
         top = box(window, NAV)
@@ -189,7 +190,7 @@ class Desktop:
         tool(actions,'label','Label',self.label_change)
         tool(actions,'exercise','Exercise',self.exercise)
         tool(actions,'incidents','Incidents',self.incidents)
-        tool(actions,'preview','Preview recovery',lambda: self.run('preview'),TEAL,WHITE)
+        tool(actions,'preview','Preview recovery',self.preview,TEAL,WHITE)
         panel = box(main, WHITE, highlightbackground=LINE, highlightthickness=1)
         panel.pack(fill='both', expand=True)
         self.heading = label(panel, 'Get started', 12, INK, True)
@@ -226,8 +227,9 @@ class Desktop:
                   'Use the built-in runner or choose an installed Jest or Vitest runner.')
         self.timer = window.after(700, self.poll)
 
-    def show(self, title, text, preview=False):
+    def show(self, title, text, preview=False, repair_range=None):
         self.showing_preview = preview
+        self.repair_range = repair_range
         self.heading.configure(text=title)
         self.body.configure(state='normal')
         self.body.delete('1.0','end')
@@ -288,11 +290,12 @@ class Desktop:
             incidents=bool(s.get('root')),claude=recording)
         for key, control in self.tools.items():
             control.configure(state='normal' if not self.busy and allowed[key] else 'disabled')
+        self.tools['preview'].configure(text='Preview repair' if self.repair_range else 'Preview recovery')
         self.tools['live'].configure(text='Stop live review' if s.get('live') else 'Live review')
         self.tools['pause'].configure(text='Resume' if paused else 'Pause')
         self.tools['claude'].configure(text='Claude link' if s.get('claudeLinked') else 'Link Claude',
                                        fg=LIME if s.get('claudeLinked') else WHITE)
-        self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise','impact') else 'disabled')
+        self.cancel.configure(state='normal' if self.busy in ('preview','test','exercise','impact','repair') else 'disabled')
 
     def request(self, op, fn=None, **data):
         if self.busy or self.client.closed:
@@ -363,16 +366,17 @@ class Desktop:
             self.note.configure(text='Recovered through the last complete checkpoint.')
         else:
             self.note.configure(text='Built-in example   /   No project files changed' if demo else s['root'])
-        if previous.get('start')!=s['start'] or previous['events']!=s['events']:
+        if (previous.get('start')!=s['start'] or previous.get('root')!=s.get('root')
+                or previous['events']!=s['events']):
             self.events.delete(0,'end')
             for e in reversed(s['events']):
                 self.events.insert('end',f"  #{e['id']:02}    {stamp(e['at'])}    {e['origin']}")
             index = len(s['events']) - 1 - pinned['id'] if pinned else 0
             self.events.selection_set(index)
             self.events.see(index)
-            if pinned != self.point():
+            if pinned != self.point() or self.repair_range:
                 self.select()
-        elif previous['state']!=s['state'] and self.showing_preview:
+        elif previous['state']!=s['state'] and (self.showing_preview or self.repair_range):
             self.dismiss()
 
     def point(self):
@@ -383,6 +387,7 @@ class Desktop:
         if self.busy or not self.current['events']:
             return
         e = self.point()
+        self.repair_range = None
         self.showing_preview = False
         self.enable()
         def result(r):
@@ -800,12 +805,19 @@ class Desktop:
         button(row, 'Run comparison', compare, TEAL, WHITE).pack(side='left')
         button(row, 'Cancel', w.destroy, BG).pack(side='right')
 
+    def preview(self):
+        if self.repair_range:
+            self.run('repair', **self.repair_range)
+        else:
+            self.run('preview')
+
     def run(self, op, **extra):
         s = self.current
         explanation = {
           'test':'Run tests on the latest recorded version.',
           'impact':'Compare saved versions.',
           'exercise':'Execute the selected exercise from the latest recorded version.',
+          'repair':'Try a source repair in temporary copies using the original and latest tests.',
           'preview':'Replay from the first checkpoint of the current segment and verify a repair in temporary copies.',
           'apply':'Write the proposed change to disk and rerun tests. A restore point is saved before writing.',
           'undo':'Restore the previous file on disk if it still matches the last repair.'}
@@ -815,6 +827,12 @@ class Desktop:
                        f"#{extra['baseline']} and #{extra['latest']} in temporary copies?\n\n"
                        "Only continue if you trust both versions. They run with your account permissions "
                        "and can access files outside the project.\n\n"+', '.join(s['files']))
+        if op=='repair':
+            message += (f"\n\nReplay saved code from #{extra['baseline']} through #{extra['latest']}. "
+                        "CodeTwin will leave test files unchanged. Run only trusted code. "
+                        "Each version runs with your account permissions and can access files outside the project.")
+        if op=='apply' and self.repair_range:
+            message += '\n\nVerify the repair with the original and latest tests. Test files stay unchanged.'
         if op=='exercise' and extra.get('task')=='auto':
             message = ('Auto-detect an exercise in '+extra['name']+' at the latest checkpoint. '
                        'If recognized, the entire Python file will run once with your account permissions.')
@@ -839,14 +857,33 @@ class Desktop:
                         'and run each *Test.java main method with assertions enabled. '
                         'Run only trusted code. Java runs with your account permissions '
                         'and can access files outside those folders.')
-        elif op not in ('undo','impact'):
+        elif op not in ('undo','impact','repair'):
             message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
         if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):
             return
         self.request(op,lambda value:self.result(op,value),approved=True,**extra)
 
     def result(self,op,r):
-        if op=='preview':
+        if op=='repair':
+            conflicts = r['conflicts']
+            verified = r['verified'] and not conflicts
+            sections = []
+            if conflicts:
+                sections.append('Conflicting tests\n'+'\n'.join(conflicts)+
+                                '\n\nInspect these tests and confirm the expected behavior before trying another repair. '
+                                'This change cannot be applied.')
+            if r['diff']:
+                sections.append(r['diff'])
+            if r['log']:
+                sections.append('\n'.join(r['log']))
+            if verified:
+                for title, tests in [('Original tests',r['originalTests']), ('Latest tests',r['tests'])]:
+                    sections.append(title+'\n'+'\n'.join('PASS x2   '+test for test in tests))
+                sections.append('Review the diff before applying. Test files stay unchanged.' if r['canApply']
+                                else 'Review only. No files were changed.')
+            self.current['canApply'] = verified and r['canApply']
+            self.show(r['reason'], '\n\n'.join(sections), True, self.repair_range)
+        elif op=='preview':
             text = r['diff']+'\n\n' if r['diff'] else ''
             text += '\n'.join(r['log'])
             if r['verified']:
@@ -857,7 +894,11 @@ class Desktop:
             self.show(r['reason'],text,True)
         elif op=='impact':
             summary = f"Changes   /   #{r['baseline']} to #{r['checkpoint']}"
-            self.show(r['headline'], summary+'\n\n'+'\n'.join(r['lines']))
+            repair_range = None
+            if r['status'] in ('masked','regression') and r['regressions'] and r['testEdits']:
+                repair_range = dict(baseline=r['baseline'], latest=r['checkpoint'])
+                summary += '\nChoose Preview repair to check a source change against both test suites.'
+            self.show(r['headline'], summary+'\n\n'+'\n'.join(r['lines']), repair_range=repair_range)
         elif op=='test':
             tests = [f"{'UNKNOWN' if r['status']=='incomplete' else 'FAIL' if t in r['failed'] else 'PASS'}   {t}"
                      for t in r['tests']]
