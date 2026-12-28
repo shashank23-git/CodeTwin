@@ -69,6 +69,11 @@ async function test(){
  assert.equal(badRepr.passed,false)
  const table=await check('def two_sum(a,t):\n seen={}\n for i,x in enumerate(a):\n  seen[x]=i\n return [0,0]','two_sum')
  assert.ok(table.trace.some(row=>row.includes("'seen': {2: 0, 7: 1}")))
+ assert.match(r.hints[1],/After line 7, largest and second both hold 30/)
+ const distinct=await check('def second_largest(nums):\n largest=second=None\n for n in nums:\n  if largest is None or n>largest: second,largest=largest,n\n  elif n!=largest and (second is None or n>second): second=n\n return second')
+ assert.equal(distinct.passed,true)
+ const noEvidence=await check('def second_largest(nums): return max(nums)')
+ assert.doesNotMatch(noEvidence.hints[1],/After line/)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
