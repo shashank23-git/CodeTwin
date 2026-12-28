@@ -4,6 +4,14 @@ const C=require('./core'), {History}=require('./history'),{validate,search}=requ
 const {checkout}=require('./example'),fixture=require('./fixture.json')
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'ct-check-'))
 async function main(){
+ // A file saved as UTF-8 with BOM is valid Python, including line 1.
+ const marked={'student.py':'\uFEFFdef second_largest(nums):\r\n    return max(nums)\r\n'}
+ for(const mode of ['auto','second_largest']){
+   const feedback=await require('./worker').run(marked,process.env.CODETWIN_PYTHON||'python',undefined,mode)
+   assert.equal(feedback.passed,false,feedback.message)
+   assert.ok(feedback.trace.some(step=>step.startsWith('line 2 ')))
+ }
+ assert.equal(marked['student.py'].charCodeAt(0),0xFEFF)
  const store=new History(root)
  const m=60000,t=1700000000000
  const s=C.begin(fixture,t)
