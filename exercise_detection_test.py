@@ -113,6 +113,25 @@ class RecognitionTests(unittest.TestCase):
             self.assertIn("Palindrome Number", result["message"])
         self.assertEqual(review("def isPalindrome(x: str): return False", "auto")["detected"], "is_palindrome")
 
+    def test_linked_list_palindrome_is_skipped_before_execution(self):
+        for header in ("head", "head: Optional[ListNode]", "node: 'ListNode'",
+                       "node: ListNode | None", "node: 'Optional[ListNode]'", "node"):
+            with self.subTest(header=header):
+                title = '"234. Palindrome Linked List"\n  ' if header == "node" else ""
+                result = review("raise AssertionError()\nclass Solution:\n"
+                                f" def isPalindrome(self, {header}):\n  {title}return True", "auto")
+                self.assertEqual(result["category"], "unknown", result)
+                self.assertIn("Palindrome Linked List", result["message"])
+                self.assertNotIn("passed", result)
+
+    def test_palindrome_string_evidence_overrides_parameter_name(self):
+        for header in ("head: str", "head: 'str'", "head: Optional[str]", "head"):
+            with self.subTest(header=header):
+                title = '"125. Valid Palindrome"\n ' if header == "head" else ""
+                result = review(f"def isPalindrome({header}):\n {title}return False", "auto")
+                self.assertEqual(result["detected"], "is_palindrome")
+                self.assertIs(result["passed"], False)
+
     def test_docstring_title(self):
         r = review('class Solution:\n def isValid(self,s):\n  "20. Valid Parentheses"\n  return True', "auto")
         self.assertEqual((r["detected"], r["symbol"]), ("valid_parentheses", "Solution.isValid"))
