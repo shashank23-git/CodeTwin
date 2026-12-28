@@ -284,6 +284,18 @@ def snapshot(frame):
     return display(small, 200)
 
 
+def step_clue(task, args, previous, current, line):
+    # A Python line event precedes its statement. Compare two observations
+    # and point at the line between them, only on a failed submission.
+    if task == "second_largest":
+        largest, second = current.get("largest"), current.get("second")
+        if (type(largest) is int and type(second) is int and largest == second
+                and previous.get("second") != second and largest in args[0]):
+            return ("returned_maximum",
+                    f"After line {line}, largest and second both hold {second}. Which earlier value lost its rank?")
+    return None
+
+
 def review(text, name):
     try:
         tree = ast.parse(text)
@@ -321,7 +333,18 @@ def review(text, name):
     cases = EXERCISES[name]
     for args in cases:
         trace = []
+        clue = prior_line = root_frame = None
+        previous = {}
         def observe(frame, event, arg):
+            nonlocal previous, prior_line, clue, root_frame
+            if event == "call" and frame.f_code is target.__code__ and root_frame is None:
+                root_frame = frame
+            if frame is root_frame and event in ("line", "return"):
+                current = {k:v for k,v in frame.f_locals.items()
+                           if type(v) is int and v.bit_length() <= 64}
+                if prior_line is not None:
+                    clue = step_clue(name, args, previous, current, prior_line) or clue
+                previous, prior_line = current, frame.f_lineno
             if frame.f_code is target.__code__ and event in ("line", "return"):
                 # Keep the setup and the failing iteration, even for long loops.
                 if len(trace) == 32:
@@ -351,10 +374,13 @@ def review(text, name):
                 trace.append(f"{error} on line {line}")
         finally:
             sys.settrace(None)
+            root_frame = None
         check = (original_assessment(name, args, got, error) if name in ORIGINAL
                  else assess(name, args, got, after, error))
         ok, expected, category, first, second = check
         if not ok:
+            if clue and category == clue[0]:
+                second = clue[1]
             found = error or display(got)
             if name == "move_zeroes":
                 found = display(after[0], 140) + ", returned " + found
