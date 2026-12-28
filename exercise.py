@@ -268,6 +268,17 @@ def snapshot(frame):
             small[key] = value[:48]
         elif type(value) in (list, tuple) and all(type(x) in (int, bool, float, str) for x in value[:10]):
             small[key] = [x[:16] if type(x) is str else x for x in value[:10]]
+        elif type(value) is dict:
+            # Show only small scalar entries. Avoid calling custom repr methods.
+            entries = {}
+            for k, v in value.items():
+                if type(k) not in (int, str) or type(v) not in (int, str, bool, float):
+                    break
+                entries[k[:20] if type(k) is str else k] = v[:20] if type(v) is str else v
+                if len(entries) == 8:
+                    break
+            if entries or not value:
+                small[key] = entries if len(entries) == len(value) else f"{display(entries, 80)} ..."
         if len(small) >= 10:
             break
     return display(small, 200)
