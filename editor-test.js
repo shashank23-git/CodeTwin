@@ -38,6 +38,36 @@ Module._load=prior
 const init=()=>activate({subscriptions,storageUri:{fsPath:storage},extension:{packageJSON:require('./package.json')}})
 const cmd=async k=>{await commands['codetwin.'+k]();assert.deepEqual(errors,[])}
 const dispose=()=>{for(const s of subscriptions.splice(0))s?.dispose?.()}
+async function exerciseHints(){
+  const doc={uri,getText:()=>'def two_sum(nums, target):\n    return [0, 0]\n',version:1,isClosed:false}
+  editor.window.activeTextEditor={document:doc}
+  async function review(choice,change=false){
+    logs.length=0
+    const prompts=[]
+    editor.window.showInformationMessage=async(text,...actions)=>{
+      prompts.push({text,actions})
+      if(prompts.length===2&&change)doc.version++
+      return prompts.length===2?choice:actions[0]
+    }
+    await cmd('exercise')
+    assert.deepEqual(prompts[0].actions,['Give me a hint'])
+    assert.deepEqual(prompts[1].actions,['Next hint','Show trace'])
+    return prompts
+  }
+  const prompts=await review('Next hint')
+  assert.equal(prompts.length,3)
+  assert.deepEqual(prompts[2].actions,['Show trace'])
+  assert.ok(prompts[2].text&&prompts[2].text!==prompts[1].text)
+  assert.deepEqual(logs.slice(0,3),prompts.map(p=>p.text))
+  assert.ok(logs.some(l=>l.startsWith('return 2 ')))
+  assert.equal((await review('Show trace')).length,2)
+  assert.ok(!logs.includes(prompts[2].text))
+  assert.ok(logs.some(l=>l.startsWith('return 2 ')))
+  assert.equal((await review(undefined)).length,2)
+  assert.equal(logs.length,2,'dismissing the hint must stop coaching')
+  assert.equal((await review('Next hint',true)).length,2)
+  assert.equal(logs.length,2,'editing invalidates the remaining hint and trace')
+}
 async function exercise(){
   init()
   await cmd('start')
@@ -79,6 +109,8 @@ async function exercise(){
   save({uri})
   await cmd('toggle')
   assert.equal(view.getChildren().filter(r=>r.label.startsWith('#')).length,2)
-  console.log('Passed: local saves, reopen, compare, denied run, approved real Python recovery, unchanged files, pause gap.')
+  await cmd('stop')
+  await exerciseHints()
+  console.log('Passed: exercise hints and traces, local saves, reopen, compare, denied run, approved real Python recovery, unchanged files, pause gap.')
 }
 exercise().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>{dispose();fs.rmSync(project,{recursive:true,force:true})})

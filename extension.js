@@ -314,8 +314,15 @@ function activate(context) {
             if (await ui.showInformationMessage(result.message, 'Give me a hint') !== 'Give me a hint' || !current())
                 return;
             output.appendLine(result.hint);
-            if (await ui.showInformationMessage(result.hint, 'Show trace') === 'Show trace' && current()) {
-                output.appendLine('Numeric variables before each line and at return');
+            const next = result.hints?.[1];
+            const actions = next ? ['Next hint', 'Show trace'] : ['Show trace'];
+            let choice = await ui.showInformationMessage(result.hint, ...actions);
+            if (choice === 'Next hint' && next && current()) {
+                output.appendLine(next);
+                choice = await ui.showInformationMessage(next, 'Show trace');
+            }
+            if (choice === 'Show trace' && current()) {
+                output.appendLine('Variables before each line and at return');
                 for (const item of result.trace)
                     output.appendLine(item);
                 output.show(true);
