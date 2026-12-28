@@ -74,6 +74,11 @@ async function test(){
  assert.equal(distinct.passed,true)
  const noEvidence=await check('def second_largest(nums): return max(nums)')
  assert.doesNotMatch(noEvidence.hints[1],/After line/)
+ const lost=await check('def binarySearch(nums,target):\n lo,hi=0,len(nums)-1\n while lo<=hi:\n  mid=(lo+hi)//2\n  if nums[mid]==target: return mid\n  if nums[mid]<target: hi=mid-1\n  else: lo=mid+1\n return -1','auto')
+ assert.equal(lost.category,'search_interval')
+ assert.match(lost.hints[1],/After line 6, lo is 0 and hi is 1.*contain 7/)
+ const noWindow=await check('def binarySearch(nums,target): return -1','auto')
+ assert.doesNotMatch(noWindow.hints[1],/After line/)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

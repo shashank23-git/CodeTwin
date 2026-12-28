@@ -293,6 +293,19 @@ def step_clue(task, args, previous, current, line):
                 and previous.get("second") != second and largest in args[0]):
             return ("returned_maximum",
                     f"After line {line}, largest and second both hold {second}. Which earlier value lost its rank?")
+    if task == "binary_search":
+        nums, target = args
+        for lo, hi in (("lo", "hi"), ("left", "right"), ("low", "high")):
+            if not all(k in previous and k in current for k in (lo, hi)):
+                continue
+            # Treat the upper bound as inclusive to avoid claiming a lost
+            # target just because the implementation uses a half-open range.
+            places = [i for i, n in enumerate(nums) if n == target]
+            if (any(previous[lo] <= i <= previous[hi] for i in places)
+                    and not any(current[lo] <= i <= current[hi] for i in places)):
+                return ("search_window",
+                        f"After line {line}, {lo} is {current[lo]} and {hi} is {current[hi]}. "
+                        f"Can that range still contain {target}?")
     return None
 
 
@@ -379,7 +392,8 @@ def review(text, name):
                  else assess(name, args, got, after, error))
         ok, expected, category, first, second = check
         if not ok:
-            if clue and category == clue[0]:
+            if clue and (category == clue[0] or (clue[0] == "search_window" and
+                         category in ("search_interval", "search_boundary", "zero_target"))):
                 second = clue[1]
             found = error or display(got)
             if name == "move_zeroes":
