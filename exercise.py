@@ -191,6 +191,14 @@ def original_assessment(name, args, got, error):
     return ok, str(expected), *hints
 
 
+def display(value, limit=160):
+    # Rendering a local or a result must never make a correct program fail.
+    try:
+        return repr(value)[:limit]
+    except Exception:
+        return "<" + type(value).__name__[:50] + " omitted>"
+
+
 def snapshot(frame):
     small = {}
     for key, value in frame.f_locals.items():
@@ -202,7 +210,7 @@ def snapshot(frame):
             small[key] = [x[:16] if type(x) is str else x for x in value[:10]]
         if len(small) >= 10:
             break
-    return str(small)[:200]
+    return display(small, 200)
 
 
 def review(text, name):
@@ -276,9 +284,9 @@ def review(text, name):
                  else assess(name, args, got, after, error))
         ok, expected, category, first, second = check
         if not ok:
-            found = error or repr(got)[:160]
+            found = error or display(got)
             if name == "move_zeroes":
-                found = f"{after[0]!r}"[:140] + ", returned " + found
+                found = display(after[0], 140) + ", returned " + found
             inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
             if len(args) == 2:
                 inputs += f", target={args[1]}"
