@@ -10,6 +10,20 @@ from exercise import EXERCISES, NAMES, review
 
 
 class RunnerTests(unittest.TestCase):
+    def test_show_small_sets_alongside_lookup_tables(self):
+        r = review("def containsDuplicate(a):\n seen=set()\n at={}\n seen.add(a[0])\n"
+                   " at[a[0]]=0\n return None", "auto")
+        self.assertIn("'seen': {1}", r["trace"][-1])
+        self.assertIn("'at': {1: 0}", r["trace"][-1])
+
+    def test_skip_large_and_custom_sets_without_invoking_student_repr(self):
+        r = review("class Item:\n def __repr__(self): raise SystemExit\n"
+                   "def containsDuplicate(a):\n items={Item()}\n big=set(range(11))\n"
+                   " count=3\n return None", "auto")
+        self.assertNotIn("'items'", r["trace"][-1])
+        self.assertNotIn("'big'", r["trace"][-1])
+        self.assertIn("'count': 3", r["trace"][-1])
+
     def run_student(self, source):
         script = Path(__file__).with_name("exercise.py").resolve()
         with tempfile.TemporaryDirectory() as directory:
