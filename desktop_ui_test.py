@@ -246,6 +246,15 @@ def check():
                 button_named('Watch second_largest(nums)').invoke()
             wait(lambda: live_at(0, 'failed') and ui.live_hint.winfo_ismapped())
             first, second = ui.current['live']['hints']
+            # One-time feedback should expose both questions in order, independently of live hints.
+            result = dict(message='Failed case', hint=first, hints=[first, second], trace=['line 7'])
+            with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, False, False]):
+                ui.result('exercise',result)
+                assert first in ui.body.get('1.0','end') and second not in ui.body.get('1.0','end')
+            with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, True, True]):
+                ui.result('exercise',result)
+                shown = ui.body.get('1.0','end')
+                assert shown.index(first)<shown.index(second)<shown.rindex('line 7')
             assert first not in ui.live_text.get('1.0','end')
             ui.live_hint.invoke()
             assert first in ui.live_text.get('1.0','end')
