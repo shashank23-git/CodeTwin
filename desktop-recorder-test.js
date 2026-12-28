@@ -48,6 +48,51 @@ test('stable saves are ordered, preserved byte for byte and persisted',t=>{
   assert.deepEqual(stored.load(s.start),s)
 })
 
+test('an editor save during a read discards the sample and waits for two fresh polls', t=>{
+  const {recorder:r,write}=setup(t)
+  const session=r.start()
+  write('app.py','draft')
+  r.poll()
+  const read=fs.readSync
+  let interrupted=false
+  t.mock.method(fs,'readSync',(...args)=>{
+    const n=read(...args)
+    if (n && !interrupted) {
+      interrupted=true
+      write('app.py','final version')
+    }
+    return n
+  })
+  r.poll()
+  assert.ok(interrupted)
+  assert.equal(session.state,'recording',r.error)
+  assert.ok(r.pending,'live review must wait for a stable checkpoint')
+  assert.equal(r.poll(),undefined)
+  assert.equal(session.events.length,1)
+  const event=r.poll()
+  assert.equal(event.files['app.py'],'final version')
+  assert.equal(session.events.length,2)
+  assert.equal(r.pending,undefined)
+})
+
+test('repeated changes during reads pause without persisting partial content',t=>{
+  const {recorder:r,write}=setup(t)
+  const session=r.start()
+  const stat=fs.fstatSync
+  let calls=0
+  t.mock.method(fs,'fstatSync',(...args)=>{
+    if (args[1]?.bigint) write('app.py','x'.repeat(++calls))
+    return stat(...args)
+  })
+  r.poll()
+  assert.equal(session.state,'recording')
+  r.poll()
+  assert.equal(session.state,'paused')
+  assert.match(r.error,/changed while opening/)
+  assert.equal(session.events.length,1)
+  assert.equal(r.pending,undefined)
+})
+
 test('pause flushes a recent save and resume never backfills a gap', t=>{
   const {recorder:r,write}=setup(t)
   const s=r.start()
