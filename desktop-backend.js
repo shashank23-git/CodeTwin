@@ -291,6 +291,7 @@ async function handle(q){
       need(['auto','two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
       const r=await run({'student.py':last.files[q.name]},python,active,q.task)
       fresh(last)
+      live.accept(last,r,true,q)
       if (r.detected) {
         const label=r.symbol===r.detected?r.symbol:r.symbol+' ('+r.detected+')'
         r.message='Detected '+label+'\n'+r.message
