@@ -154,6 +154,18 @@ def recognize(tree):
         found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])
         return dict(category="ambiguous", message=f"Found multiple exercises ({found}). Keep one per file for auto-detection.")
     task, fn, method = matches[0]
+    if method:
+        for cls in tree.body:
+            if not isinstance(cls, ast.ClassDef) or cls.name != "Solution":
+                continue
+            for init in cls.body:
+                if not isinstance(init, ast.FunctionDef) or init.name not in ("__init__", "__new__"):
+                    continue
+                signature = init.args
+                positional = len(signature.posonlyargs) + len(signature.args)
+                if (positional - len(signature.defaults) > 1 or None in signature.kw_defaults
+                        or (not positional and not signature.vararg)):
+                    return dict(category="signature", message="The checker calls Solution() without arguments. Give constructor parameters default values.")
     if task == "is_palindrome":
         # Palindrome Number and Valid Palindrome share the same method name.
         params = (fn.args.posonlyargs + fn.args.args)[int(method):]

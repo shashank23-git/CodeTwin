@@ -61,6 +61,18 @@ class RecognitionTests(unittest.TestCase):
                 self.assertEqual(r["detected"], task)
                 self.assertEqual(r["checks"], len(EXERCISES[task]))
 
+    def test_solution_constructor_requirements(self):
+        for signature in ("self, seed", "self, *, seed", "self, seed, /", ""):
+            text = ("raise AssertionError()\nclass Solution:\n"
+                    f" def __init__({signature}): pass\n"
+                    " def containsDuplicate(self,a): return len(set(a)) != len(a)")
+            result = review(text, "auto")
+            self.assertEqual(result["category"], "signature")
+            self.assertIn("Solution()", result["message"])
+        text = ("class Solution:\n def __init__(self, seed=0, *, verbose=False): pass\n"
+                " def containsDuplicate(self,a): return len(set(a)) != len(a)")
+        self.assertTrue(review(text, "auto")["passed"])
+
     def test_failed_attempts(self):
         for task, names in NAMES.items():
             params = "data, target" if len(EXERCISES[task][0]) == 2 else "data"
