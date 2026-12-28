@@ -167,7 +167,7 @@ def recognize(tree):
                         or (not positional and not signature.vararg)):
                     return dict(category="signature", message="The checker calls Solution() without arguments. Give constructor parameters default values.")
     if task == "is_palindrome":
-        # Palindrome Number and Valid Palindrome share the same method name.
+        # LeetCode reuses isPalindrome for numbers, linked lists and strings.
         params = (fn.args.posonlyargs + fn.args.args)[int(method):]
         annotation = params[0].annotation if params else None
         title = (ast.get_docstring(fn) or "").partition("\n")[0].strip().lower()
@@ -175,6 +175,15 @@ def recognize(tree):
                 (isinstance(annotation, ast.Constant) and annotation.value == "int") or
                 re.fullmatch(r"(?:9\.\s*)?palindrome number", title)):
             return dict(category="unknown", message="This exercise checks strings. Palindrome Number takes an integer and is not supported.")
+        # Match Optional[ListNode], ListNode | None and quoted forward references
+        # without evaluating student annotations. A name alone is weaker evidence.
+        type_hint = ast.unparse(annotation) if annotation is not None else ""
+        if (re.fullmatch(r"(?:234\.\s*)?palindrome linked list", title)
+                or (re.search(r"\bListNode\b", type_hint) and not re.search(r"\bstr\b", type_hint))
+                or (params and params[0].arg == "head" and annotation is None
+                    and fn.name in ("isPalindrome", "is_palindrome")
+                    and not re.fullmatch(r"(?:125\.\s*)?valid palindrome", title))):
+            return dict(category="unknown", message="This exercise checks strings. Palindrome Linked List takes a linked list and is not supported.")
     symbol = ("Solution." if method else "") + fn.name
     if method and sum(isinstance(n, ast.ClassDef) and n.name == "Solution" for n in tree.body) != 1:
         return dict(category="ambiguous", message="Keep one Solution class in this file.")
