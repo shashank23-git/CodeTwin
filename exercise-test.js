@@ -57,6 +57,11 @@ async function test(){
  assert.equal(longLoop.trace.length,32)
  assert.ok(longLoop.trace[4].includes('omitted'))
  assert.match(longLoop.trace.at(-1),/return 4.*'x': 100/)
+ const crash=await check('def item(a):\n return a[10]\ndef two_sum(a,t):\n return item(a)','two_sum')
+ assert.equal(crash.trace.at(-1),'IndexError on line 2')
+ assert.ok(!crash.trace.at(-2).startsWith('return '))
+ const caught=await check('def second_largest(a):\n try: return a[10]\n except IndexError: return 0')
+ assert.match(caught.trace.at(-1),/^return 3/)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
