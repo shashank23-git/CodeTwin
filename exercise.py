@@ -166,6 +166,15 @@ def recognize(tree):
     symbol = ("Solution." if method else "") + fn.name
     if method and sum(isinstance(n, ast.ClassDef) and n.name == "Solution" for n in tree.body) != 1:
         return dict(category="ambiguous", message="Keep one Solution class in this file.")
+    # Calling a generator only returns an iterator, so none of its logic
+    # would run under the exercise's normal argument and return contract.
+    pending = list(fn.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Yield, ast.YieldFrom)):
+            return dict(category="signature", message=f"{symbol} is a generator. Use return to provide the result instead of yielding it.")
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            pending.extend(ast.iter_child_nodes(node))
     args = fn.args
     count = len(EXERCISES[task][0])
     if (isinstance(fn, ast.AsyncFunctionDef) or fn.decorator_list or args.vararg or

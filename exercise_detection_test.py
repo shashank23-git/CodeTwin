@@ -107,6 +107,15 @@ class RecognitionTests(unittest.TestCase):
         self.assertFalse(r["passed"])
         self.assertIn("s=", r["input"])
 
+    def test_generator_contract_is_checked_before_execution(self):
+        for body in ("yield [0,1]", "yield from [(0,1)]"):
+            result = review("raise AssertionError()\ndef twoSum(a,t): " + body, "auto")
+            self.assertEqual(result["category"], "signature")
+            self.assertIn("generator", result["message"])
+        result = review("def twoSum(a,t):\n def pairs(): yield [0,1]\n return next(pairs())", "auto")
+        self.assertIs(result["passed"], False)
+        self.assertEqual(result["actual"], "[0, 1]")
+
     def test_skip_before_execution(self):
         # A top-level exception would turn a missed rejection into a load error.
         for category, text in [
