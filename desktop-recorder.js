@@ -9,6 +9,8 @@ const {History} = require('./history')
 const MAX_FILE = 128 * 1024
 const MAX_TOTAL = 256 * 1024
 const LIMIT = 120
+const UNSTABLE = Symbol('save in progress')
+class SourceChanged extends Error {}
 // Keep an initial BOM as part of the saved text, just like the original bytes.
 const utf8 = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true})
 
@@ -65,7 +67,7 @@ function readSource(dir, name, remaining) {
   if (st.size > remaining) throw Error('Selected files exceed 256 KiB.')
   const fd = fs.openSync(filename,fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0))
   try {
-    if (!sameFile(st,fs.fstatSync(fd,{bigint:true}))) throw Error(name+' changed while opening.')
+    if (!sameFile(st,fs.fstatSync(fd,{bigint:true}))) throw new SourceChanged(name+' changed while opening.')
     const bytes = Buffer.alloc(Number(st.size)+1)
     let read = 0
     while (read < bytes.length) {
@@ -74,7 +76,7 @@ function readSource(dir, name, remaining) {
       read += n
     }
     if (read !== Number(st.size) || !sameFile(st, fs.fstatSync(fd,{bigint:true})) ||
-        !sameFile(st, fs.lstatSync(sourcePath(dir,name),{bigint:true}))) throw Error(name+' changed while reading.')
+        !sameFile(st, fs.lstatSync(sourcePath(dir,name),{bigint:true}))) throw new SourceChanged(name+' changed while reading.')
     const data = bytes.subarray(0,read)
     if (data.includes(0)) throw Error(name+' appears to be binary.')
     try { return {text:utf8.decode(data),size:read} }
@@ -167,9 +169,18 @@ class Recorder {
     try {
       const files = this.read()
       if (this._same(files,s.events.at(-1).files)) { this.pending = undefined; return }
-      if (this._same(files,this.pending)) return this._capture(files,'Saved change')
+      if (this.pending !== UNSTABLE && this._same(files,this.pending)) return this._capture(files,'Saved change')
       this.pending = files
-    } catch (err) { this._gap(err) }
+    } catch (err) {
+      // A save can overlap one poll. Discard both samples and keep live
+      // review waiting until two fresh reads agree. All other errors and
+      // consecutive unstable reads still interrupt the recording.
+      if (err instanceof SourceChanged && this.pending !== UNSTABLE) {
+        this.pending = UNSTABLE
+        return
+      }
+      this._gap(err)
+    }
   }
   _flush(reason,force=false) {
     if (this.session?.state !== 'recording') return
