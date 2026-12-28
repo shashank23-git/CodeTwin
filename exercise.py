@@ -311,12 +311,16 @@ def review(text, name, *, on_timeout=None):
                 previous, prior_line = current, frame.f_lineno
             if frame.f_code is target.__code__ and event in ("line", "return"):
                 # Keep the setup and the failing iteration, even for long loops.
+                row = f"{event} {frame.f_lineno}   {snapshot(frame)}"
                 if len(trace) == 32:
                     # The first marker displaces two steps. Later replacements
                     # displace just one step and the old marker.
                     omitted += 1 if omitted else 2
-                    trace[4:6] = [f"... {omitted} earlier steps omitted ..."]
-                trace.append(f"{event} {frame.f_lineno}   {snapshot(frame)}")
+                    # Publish the new marker and tail in one slice assignment.
+                    # The timeout thread must never see a half-shifted trace.
+                    trace[4:] = [f"... {omitted} earlier steps omitted ...", *trace[6:], row]
+                else:
+                    trace.append(row)
             return observe
         got = error = None
         after = tuple(list(a) if type(a) is list else a for a in args)
