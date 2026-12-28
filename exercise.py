@@ -303,7 +303,10 @@ def review(text, name):
     for args in cases:
         trace = []
         def observe(frame, event, arg):
-            if frame.f_code is target.__code__ and event in ("line", "return") and len(trace) < 32:
+            if frame.f_code is target.__code__ and event in ("line", "return"):
+                # Keep the setup and the failing iteration, even for long loops.
+                if len(trace) == 32:
+                    trace[4:6] = ["... earlier steps omitted ..."]
                 trace.append(f"{event} {frame.f_lineno}   {snapshot(frame)}")
             return observe
         got = error = None
