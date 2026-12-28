@@ -67,6 +67,8 @@ async function test(){
  const badRepr=await check('class Result:\n def __repr__(self): raise ValueError()\ndef second_largest(a): return Result()')
  assert.equal(badRepr.actual,'<Result omitted>')
  assert.equal(badRepr.passed,false)
+ const table=await check('def two_sum(a,t):\n seen={}\n for i,x in enumerate(a):\n  seen[x]=i\n return [0,0]','two_sum')
+ assert.ok(table.trace.some(row=>row.includes("'seen': {2: 0, 7: 1}")))
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
