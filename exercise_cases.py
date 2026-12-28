@@ -26,6 +26,7 @@ CASES = {
     "move_zeroes": [
         ([0, 1, 0, 3, 12],), ([1, 0, 0, -2, 4],), ([0, 0, 0],), ([3, 2, 1],),
         ([],), ([0],), ([5],), ([2, 0, 2, 0, 1],), ([0, 0, 7],), ([4, 3, 0],),
+        ([0, 1, 0],), ([3, 0, -2, 0, 4, 0, 0],),
     ],
     "contains_duplicate": [
         ([1, 2, 3, 1],), ([1, 2, 3, 4],), ([4, 4],), ([],), ([-1],),
@@ -117,8 +118,10 @@ def _hints(name, args, got, after, expected):
         if [x for x in after[0] if x] != [x for x in data if x]:
             return ("relative_order", "Did two nonzero values switch places?",
                     "What order do the nonzero values have when you read the original list left to right?")
-        return ("zero_position", "Is there still a zero before a nonzero value in the original list?",
-                "After the call, can the caller see the changes in the same list object?")
+        first = after[0].index(0)
+        later = next(i for i in range(first + 1, len(data)) if after[0][i] != 0)
+        return ("zero_position", "After the call, are all zeroes together at the end of the supplied list?",
+                f"Why does the caller still see a zero at index {first} before a nonzero value at index {later}?")
     if type(got) is not type(expected):
         return ("return_type", "What type of result does this task require?",
                 "Does every path through your function return that type?")

@@ -14,7 +14,8 @@ class ExerciseCasesTest(unittest.TestCase):
             "is_palindrome": [True, False, True, True, True, True, False, True, True, True, False, False, False],
             "max_subarray": [6, -2, 5, -8, 0, 6, 6, 9, 9, 7, -2000, 4, 0],
             "move_zeroes": [[1, 3, 12, 0, 0], [1, -2, 4, 0, 0], [0, 0, 0], [3, 2, 1],
-                            [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0]],
+                            [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0],
+                            [1, 0, 0], [3, -2, 4, 0, 0, 0, 0]],
             "contains_duplicate": [True, False, True, False, False, True, True, True, False, True],
         }
         self.assertEqual(CASES.keys(), answers.keys())
@@ -102,6 +103,17 @@ class ExerciseCasesTest(unittest.TestCase):
         self.failure("move_zeroes", args, None, ([1, 4, 0, 0],), "relative_order")
         for changed in ([4, 1], [4, 4, 0, 0], [4, True, 0, 0]):
             self.failure("move_zeroes", args, None, (changed,), "preserve_elements")
+
+    def test_trailing_zero_does_not_certify_a_compacted_list(self):
+        result = review("def move_zeroes(a):\n"
+                        " if not a or a[-1]==0: return\n"
+                        " a.sort(key=lambda x: x==0)", "auto")
+        self.assertEqual(result["category"], "zero_position")
+        self.assertIn("[0, 1, 0]", result["input"])
+        after = ([1, 0, 0, 3, 12],)
+        hint = assess("move_zeroes", ([0, 1, 0, 3, 12],), None, after, None)[4]
+        self.assertIn("index 1", hint)
+        self.assertIn("index 3", hint)
 
     def test_max_subarray_cannot_assume_a_small_negative_lower_bound(self):
         result = review("def max_subarray(a):\n"
