@@ -24,7 +24,7 @@ async function test(){
  const loops=await check('def two_sum(a,t):\n for i,x in enumerate(a):\n  for j,y in enumerate(a):\n   if i!=j and x+y==t:return j,i','two_sum')
  assert.ok(loops.passed && loops.approach==='Nested loops detected')
  const dictionary=await check('def two_sum(a,t):\n d={}\n for i,x in enumerate(a):\n  if t-x in d:return d[t-x],i\n  d[x]=i','two_sum')
- assert.ok(dictionary.passed && dictionary.approach==='Dictionary detected' && dictionary.checks===7)
+ assert.ok(dictionary.passed && dictionary.approach==='Dictionary detected' && dictionary.checks===9)
  for(const [text,category] of [
    ['def second_largest(a','syntax'],
    ['def not_ready(a):pass','definition'],
@@ -43,6 +43,9 @@ async function test(){
  failure(await check('def two_sum(a,t):return (0,1) if a[0]!=a[1] else None','two_sum'),'duplicate_pair')
  failure(await check('def two_sum(a,t):return 0,2','two_sum'),'wrong_sum')
  failure(await check('def two_sum(a,t):return -1,10','two_sum'),'index_out_of_bounds')
+ const partial=await check('def two_sum(a,t):\n for i,x in enumerate(a):\n  for j in range(i+1,len(a)):\n   if (i==0 or j==i+1) and x+a[j]==t: return i,j','two_sum')
+ failure(partial,'pair_format')
+ assert.equal(partial.input,'nums=[8, 3, 11, 4, 1], target=7')
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
