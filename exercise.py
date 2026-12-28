@@ -258,6 +258,18 @@ def review(text, name):
             got = fn(*after)
         except Exception as e:
             error = type(e).__name__
+            # Python tracing emits a return event even when an exception
+            # unwinds the function. Report the real student source line.
+            tb = e.__traceback__
+            line = None
+            while tb:
+                if tb.tb_frame.f_code.co_filename == "student.py":
+                    line = tb.tb_lineno
+                tb = tb.tb_next
+            if line is not None:
+                if trace and trace[-1].startswith("return "):
+                    trace.pop()
+                trace.append(f"{error} on line {line}")
         finally:
             sys.settrace(None)
         check = (original_assessment(name, args, got, error) if name in ORIGINAL
