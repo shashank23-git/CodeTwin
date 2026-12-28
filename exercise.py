@@ -42,6 +42,14 @@ def largest_hints(nums, got, error):
         return ("runtime_error",
                 f"Which operation raised {error} on this input?",
                 "At the last traced line, are the values and positions you need available?")
+    if len(nums) == 2:
+        return ("two_distinct",
+                "How many distinct ranks are present in this two-element list?",
+                "Does an early return skip a valid answer for exactly two different numbers?")
+    if got is None and sorted(set(nums))[-2] == 0:
+        return ("zero_candidate",
+                "Can a rank have the value zero?",
+                "Could a truth-value check mistake zero for a missing candidate?")
     if max(nums) < 0:
         return ("all_negative",
                 "Are both of your candidates possible values from this all-negative input?",
