@@ -21,16 +21,28 @@ class Discard:
 
 
 def strategy(fn):
-    nodes = list(ast.walk(fn))
-    if any(isinstance(n, (ast.Dict, ast.DictComp)) or
-           (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "dict")
-           for n in nodes):
-        return "Dictionary detected"
-    loops = ast.For, ast.While
-    if any(isinstance(o, loops) and any(isinstance(i, loops) and i is not o
-                                       for i in ast.walk(o)) for o in nodes):
-        return "Nested loops detected"
-    return "Checking results directly"
+    # Classify only the submitted function's body. A separate helper may
+    # contain an unrelated loop or dictionary, even when never called.
+    nested = False
+    pending = [(stmt, 0) for stmt in fn.body]
+    while pending:
+        node, depth = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        if (isinstance(node, (ast.Dict, ast.DictComp)) or
+                (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "dict")):
+            return "Dictionary detected"
+        if isinstance(node, (ast.For, ast.While)):
+            nested |= depth > 0
+            # A loop's else block runs once after exhaustion.
+            pending.extend((stmt, depth + 1) for stmt in node.body)
+            pending.extend((stmt, depth) for stmt in node.orelse)
+            pending.append((node.iter if isinstance(node, ast.For) else node.test, depth))
+        else:
+            if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp)):
+                nested |= depth + len(node.generators) > 1
+            pending.extend((child, depth) for child in ast.iter_child_nodes(node))
+    return "Nested loops detected" if nested else "Checking results directly"
 
 
 def largest_hints(nums, got, error):

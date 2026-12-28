@@ -5,6 +5,19 @@ from exercise import EXERCISES, NAMES, review
 
 
 class RecognitionTests(unittest.TestCase):
+    def test_strategy_uses_only_the_exercise_loop_body(self):
+        examples = [
+            ("def unused(): return {}\n for x in a:\n  for y in a: return x,y", "Nested loops detected"),
+            ("for x in a:\n  def inner():\n   for y in a: pass", "Checking results directly"),
+            ("for x in a: pass\n else:\n  for y in a: pass", "Checking results directly"),
+            ("return next((x,y) for x in a for y in a if x+y==t)", "Nested loops detected"),
+            ("while False: pass\n d = dict()", "Dictionary detected"),
+        ]
+        for body, expected in examples:
+            with self.subTest(body=body):
+                r = review("def twoSum(a,t):\n " + body, "auto")
+                self.assertEqual(r["approach"], expected)
+
     def test_working_examples(self):
         examples = {
             "second_largest": "def secondLargest(a):\n b = sorted(set(a))\n if len(b)>1: return b[-2]",
