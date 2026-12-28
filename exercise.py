@@ -154,6 +154,15 @@ def recognize(tree):
         found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])
         return dict(category="ambiguous", message=f"Found multiple exercises ({found}). Keep one per file for auto-detection.")
     task, fn, method = matches[0]
+    if task == "is_palindrome":
+        # Palindrome Number and Valid Palindrome share the same method name.
+        params = (fn.args.posonlyargs + fn.args.args)[int(method):]
+        annotation = params[0].annotation if params else None
+        title = (ast.get_docstring(fn) or "").partition("\n")[0].strip().lower()
+        if ((isinstance(annotation, ast.Name) and annotation.id == "int") or
+                (isinstance(annotation, ast.Constant) and annotation.value == "int") or
+                re.fullmatch(r"(?:9\.\s*)?palindrome number", title)):
+            return dict(category="unknown", message="This exercise checks strings. Palindrome Number takes an integer and is not supported.")
     symbol = ("Solution." if method else "") + fn.name
     if method and sum(isinstance(n, ast.ClassDef) and n.name == "Solution" for n in tree.body) != 1:
         return dict(category="ambiguous", message="Keep one Solution class in this file.")

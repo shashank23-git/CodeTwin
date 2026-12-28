@@ -84,6 +84,15 @@ class RecognitionTests(unittest.TestCase):
         r = review("def twoSum(a,t): return [0,1] if a[0]!=a[1] else [0,0]", "auto")
         self.assertIn("second occurrence", r["hints"][1])
 
+    def test_palindrome_number_does_not_get_string_examples(self):
+        for header in ("x: int", "x: 'int'", "x"):
+            title = '"9. Palindrome Number"\n  ' if header == "x" else ""
+            result = review("raise AssertionError()\nclass Solution:\n"
+                            f" def isPalindrome(self, {header}):\n  {title}return True", "auto")
+            self.assertEqual(result["category"], "unknown")
+            self.assertIn("Palindrome Number", result["message"])
+        self.assertEqual(review("def isPalindrome(x: str): return False", "auto")["detected"], "is_palindrome")
+
     def test_docstring_title(self):
         r = review('class Solution:\n def isValid(self,s):\n  "20. Valid Parentheses"\n  return True', "auto")
         self.assertEqual((r["detected"], r["symbol"]), ("valid_parentheses", "Solution.isValid"))
