@@ -17,7 +17,7 @@ FILES = (
     "claude-skill/desktop-hooks/claude-channel.js",
     "claude-skill/desktop-hooks/claude-evidence.js",
     "core.js", "engine.js", "history.js", "worker.js", "bridge.py",
-    "replay.py", "runner.py", "scope_review.py", "apply.js", "incidents.js",
+    "replay.py", "runner.py", "scope_review.py", "apply.js", "incidents.js", "patterns.js", "comparison-change.js",
     "example.js", "fixture.json", "exercise.py", "exercise_cases.py", "demo/checkout.py",
     "demo/pricing.py", "demo/test_checkout.py", "exercises/student.py",
     "js-demo/pricing.js", "js-demo/pricing.test.js",

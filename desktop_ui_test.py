@@ -123,6 +123,28 @@ def check():
             wait(lambda: 'Outside scope' in ui.heading['text'])
             assert 'AI · Claude' in ui.events.get(0)
             assert 'delivery_fee' in ui.body.get('1.0','end')
+            # A pass after the fee fix should offer a read-only link to that edit.
+            with patch.object(desktop.messagebox, 'askyesno', return_value=True):
+                ui.tools['test'].invoke()
+                wait(lambda: ui.heading['text'].startswith('Tests') and not ui.client.pending)
+                ui.tools['incidents'].invoke()
+                wait(lambda: ui.heading['text']=='Failure history' and ui.incident_links)
+            history = ui.body.get('1.0','end')
+            assert 'test_boundary' in history and 'View changes before the pass' in history, history
+            fix_line = next(n for n,link in ui.incident_links.items()
+                            if link['before']==1 and link['point']==2)
+            ui.body.see(f'{fix_line}.0')
+            win.update()
+            x,y,_,_ = ui.body.bbox(f'{fix_line}.2')
+            ui.body.event_generate('<Button-1>', x=x+1, y=y+1)
+            wait(lambda: button_named('Close') and not ui.client.pending)
+            earlier = find(win, lambda widget: isinstance(widget,desktop.tk.Text) and widget is not ui.body
+                           and widget is not ui.live_text)
+            assert earlier['state']=='disabled' and 'subtotal >= 500' in earlier.get('1.0','end')
+            button_named('Close').invoke()
+            assert ui.current['state']=='recording' and ui.current['claudeLinked']
+            ui.select()
+            wait(lambda: 'Outside scope' in ui.heading['text'] and not ui.client.pending)
             # A change to the test itself can hide a delivery regression.
             test_file = root / 'test_checkout.py'
             f.write_bytes(original.replace(b'>= 500', b'> 500'))
@@ -193,6 +215,25 @@ def check():
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
             assert not settings.exists() and not ui.current['claudeLinked']
+            ui.tools['stop'].invoke()
+            wait(lambda: ui.current['state']=='stopped')
+
+            # Opt in to prior fixes on a fresh recording with the original tests.
+            with ZipFile(OUTPUT) as package:
+                test_file.write_bytes(package.read('CodeTwin-Desktop/demo/test_checkout.py'))
+            ui.request('start', root=str(root), names=sorted(path.name for path in root.glob('*.py')))
+            wait(lambda: ui.current['state']=='recording' and not ui.client.pending)
+            ui.tools['live'].invoke()
+            history_box = find(win,lambda w:isinstance(w,desktop.tk.Checkbutton) and w['text']=='Show earlier fixes')
+            assert not win.getboolean(win.getvar(history_box['variable']))
+            history_box.invoke()
+            with patch.object(desktop.messagebox,'askyesno',return_value=True) as ask:
+                button_named('Watch project tests').invoke()
+                assert 'earlier sessions' in ask.call_args.args[1]
+            wait(lambda: live_at(0, 'failed') and ui.live_hint.winfo_ismapped())
+            assert 'Previously fixed' in ui.live_text.get('1.0','end')
+            ui.live_hint.invoke()
+            assert 'pricing.py' in ui.live_text.get('1.0','end')
             ui.tools['stop'].invoke()
             wait(lambda: ui.current['state']=='stopped')
 

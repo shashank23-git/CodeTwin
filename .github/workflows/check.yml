@@ -51,6 +51,11 @@ jobs:
           node live-review-test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node live-desktop-test.js
+      - name: Check recurring failures and links to earlier fixes
+        run: |
+          node patterns-unit-test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node patterns-test.js
       - name: Compare original tests against AI-assisted changes
         run: |
           node impact-unit-test.js

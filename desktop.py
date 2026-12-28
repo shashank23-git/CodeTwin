@@ -215,6 +215,14 @@ class Desktop:
         for tag, fg, bg in [('add', '#07614b','#dff7ec'), ('del','#a02d3e','#ffedf0'),
                             ('file','#365680','#eff4fd'), ('hint',TEAL,WHITE)]:
             self.body.tag_configure(tag, foreground=fg, background=bg)
+        self.body.tag_configure('incident_link', foreground=TEAL, underline=True)
+        self.body.tag_configure('incident_focus', background='#dff7ec')
+        self.body.tag_bind('incident_link','<Enter>',lambda _:self.body.configure(cursor='hand2'))
+        self.body.tag_bind('incident_link','<Leave>',lambda _:self.body.configure(cursor='xterm'))
+        self.body.bind('<Button-1>', self.open_incident)
+        self.body.bind('<Return>', self.open_incident)
+        self.body.bind('<Tab>', lambda _:self.next_incident(1))
+        self.body.bind('<Shift-Tab>', lambda _:self.next_incident(-1))
         self.show('Start with the checkout example',
                   'A shopper spends ₹500. The checkout charges ₹540.\n\n'
                   '1   Choose Try checkout to open three recorded versions.\n'
@@ -231,7 +239,8 @@ class Desktop:
         self.showing_preview = preview
         self.repair_range = repair_range
         self.heading.configure(text=title)
-        self.body.configure(state='normal')
+        self.incident_links = None
+        self.body.configure(state='normal', cursor='xterm')
         self.body.delete('1.0','end')
         for line in text.split('\n'):
             tag = {'+ ':'add','- ':'del','@@':'file','PA':'hint'}.get(line[:2],'')
@@ -374,6 +383,10 @@ class Desktop:
             index = len(s['events']) - 1 - pinned['id'] if pinned else 0
             self.events.selection_set(index)
             self.events.see(index)
+            # Keep the report snapshot visible while the same recording continues.
+            if (self.incident_links is not None and previous.get('start')==s['start']
+                    and previous.get('root')==s.get('root')):
+                return
             if pinned != self.point() or self.repair_range:
                 self.select()
         elif previous['state']!=s['state'] and (self.showing_preview or self.repair_range):
@@ -387,6 +400,7 @@ class Desktop:
         if self.busy or not self.current['events']:
             return
         e = self.point()
+        self.incident_links = None
         self.repair_range = None
         self.showing_preview = False
         self.enable()
@@ -636,20 +650,71 @@ class Desktop:
             button(w,name,lambda n=name:choose(n)).pack(fill='x',pady=3)
 
     def incidents(self):
-        if not messagebox.askyesno('Review recurring errors?',
-                'Group recorded test failures across saved sessions for this folder?',parent=self.win):
+        folder = self.current['root']
+        warning = (f"Compare test results from saved sessions for this folder?\n\n{folder}\n\n"
+                   "Comparisons stay local. Open a linked checkpoint to inspect its changes. "
+                   "CodeTwin won't run tests or edit files.")
+        if not messagebox.askyesno('Review failure history?', warning, parent=self.win, default='no'):
             return
+
         def results(r):
-            lines = []
-            for g in r['groups']:
-                state = 'Resolved' if g['resolved'] else 'Open'
-                lines.append(f"@@ {state}   /   {g['test']}")
-                for attempt in g['attempts']:
-                    lines.append(f"   {stamp(attempt['start'],True)}   #{attempt['checkpoint']}")
-                if g['resolved']:
-                    lines.append(f"PASS   {stamp(g['resolved']['start'],True)}   #{g['resolved']['checkpoint']}")
-            self.show(f"{len(r['groups'])} incidents",'\n'.join(lines) or 'No confirmed failures in saved test runs.')
-        self.request('incidents',results,approved=True)
+            self.show('Failure history', '\n'.join(r['lines']))
+            self.incident_links = {link['line']: link for link in r['links']}
+            for line in self.incident_links:
+                self.body.tag_add('incident_link', f'{line}.0', f'{line}.end')
+            if self.incident_links:
+                self.body.mark_set('insert', '1.0')
+                self.body.focus_set()
+                self.note.configure(text='Select an underlined change or use Tab and Enter to open it.')
+
+        self.request('incidents', results, approved=True)
+
+    def next_incident(self, step):
+        if not self.incident_links:
+            return
+        here = int(self.body.index('insert').split('.')[0])
+        self.body.tag_remove('incident_focus','1.0','end')
+        for line in sorted(self.incident_links, reverse=step<0):
+            if (line-here)*step>0:
+                self.body.mark_set('insert',f'{line}.0')
+                self.body.tag_add('incident_focus',f'{line}.0',f'{line}.end')
+                self.body.see('insert')
+                break
+        else:
+            target = self.body.tk_focusNext() if step>0 else self.body.tk_focusPrev()
+            if target:
+                target.focus_set()
+        return 'break'
+
+    def open_incident(self, event):
+        if not self.incident_links or self.busy:
+            return
+        index = self.body.index(f'@{event.x},{event.y}' if event.num==1 else 'insert')
+        line = int(index.split('.')[0])
+        if line not in self.incident_links or (event.num==1 and 'incident_link' not in self.body.tag_names(index)):
+            return
+        link = self.incident_links[line]
+        self.body.mark_set('insert', f'{line}.0')
+        self.body.tag_remove('incident_focus','1.0','end')
+        self.body.tag_add('incident_focus',f'{line}.0',f'{line}.end')
+
+        def display(r):
+            w = self.dialog('Earlier checkpoint changes')
+            title = f"{stamp(link['start'],True)}   /   #{link['before']} to #{link['point']}   /   Read only"
+            label(w, title, 11, INK, True).pack(fill='x', pady=6)
+            button(w, 'Close', w.destroy).pack(side='bottom', pady=8)
+            output = tk.Text(w, height=20, width=78, wrap='word', font=(MONO,10), fg=INK, bg=WHITE)
+            scroll = ttk.Scrollbar(w, command=output.yview)
+            scroll.pack(side='right', fill='y')
+            output.configure(yscrollcommand=scroll.set)
+            output.pack(fill='both', expand=True)
+            output.insert('end', r['diff'])
+            output.configure(state='disabled')
+            output.focus_set()
+
+        self.request('incidentDiff', display, approved=True, start=link['start'],
+                     before=link['before'], point=link['point'])
+        return 'break'
 
     def live_review(self):
         if self.current.get('live'):
@@ -657,6 +722,8 @@ class Desktop:
             return
         w = self.dialog('Live review')
         label(w, 'Check now and after every save', 12, INK, True).pack(fill='x', pady=8)
+
+        history = tk.BooleanVar(w, value=False)
 
         def start(mode, **options):
             target = (options['name']+' / '+options['task'] if mode=='exercise'
@@ -672,6 +739,10 @@ class Desktop:
                        'account permissions and can access files outside the project.\n\n'
                        'Pausing or stopping turns off live review. Resume requires separate '
                        'approval to turn it back on.')
+            if mode=='tests' and history.get():
+                options['historyHints'] = True
+                warning += ('\n\nShow earlier fixes is on. CodeTwin will compare failures with saved '
+                            'test results from earlier sessions for this folder on this computer.')
             if messagebox.askyesno('Enable live review?', warning, parent=w, default='no'):
                 w.destroy()
                 self.request('liveStart', approved=True, mode=mode, **options)
@@ -680,6 +751,8 @@ class Desktop:
             self.exercise_picker(w, lambda name,task:start('exercise', name=name, task=task), live=True)
         if self.tools['test']['state']=='normal':
             color, text = (WHITE, INK) if self.current['pythonOnly'] else (TEAL, WHITE)
+            tk.Checkbutton(w, text='Show earlier fixes', variable=history, bg=BG, fg=INK,
+                           activebackground=BG, font=(FONT,10), anchor='w').pack(fill='x', pady=(6,0))
             button(w, 'Watch project tests', lambda:start('tests'), color, text).pack(fill='x', pady=6)
         button(w, 'Cancel', w.destroy, BG).pack(pady=(8, 0))
 

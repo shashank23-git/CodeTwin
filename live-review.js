@@ -2,25 +2,16 @@
 // Only the current recording holds this state. Exercise data, consent and
 // traces never go to the history store. Completed project checks use runs.
 const core = require('./core')
+const {comparisonChange} = require('./comparison-change')
 const {isJavaTest} = require('./java-files')
 const {isNodeTest} = require('./node-files')
 const isTest = n => core.isTest(n) || isJavaTest(n) || isNodeTest(n)
 const empty = {hints:[],trace:[],failed:[],streak:0}
 
 function comparisonHint(before,after,names) {
-  for (const name of names) {
-    const left=before[name].split('\n'), right=after[name].split('\n')
-    if (left.length!==right.length) continue
-    for (let i=0;i<left.length;i++) {
-      if (left[i]===right[i] || left[i].length>1024 || right[i].length>1024) continue
-      const token=/([<>]=?)\s*(-?\d+(?:\.\d+)?)\b/
-      const a=left[i].match(token), b=right[i].match(token)
-      if (!a||!b||a[1]===b[1]||a[1][0]!==b[1][0]||a[2]!==b[2]) continue
-      if (left[i].replace(token,'')!==right[i].replace(token,'')) continue
-      return name+':'+(i+1)+' changed from '+a[1]+' '+a[2]+' to '+b[1]+' '+b[2]+
-        '. What should happen exactly at '+b[2]+'?'
-    }
-  }
+  const c=comparisonChange(before,after,names)
+  if (c) return c.name+':'+c.line+' changed from '+c.from+' '+c.value+' to '+c.to+' '+c.value+
+    '. What should happen exactly at '+c.value+'?'
 }
 
 function projectFeedback(point,result,previous) {
@@ -93,16 +84,17 @@ class LiveReview {
     if (!lines.length) return feedback
     return {...feedback,message:[...lines,feedback.message].join('\n')}
   }
-  start(recorder,options,execute) {
+  start(recorder,options,execute,historyHint) {
     this.stop()
     this.recorder=recorder
     this.options=options
     this.execute=execute
+    this.historyHint=historyHint
     this.sync()
   }
   stop() {
     this.active?.cancel()
-    this.recorder=this.previous=this.point=this.options=this.execute=undefined
+    this.recorder=this.previous=this.point=this.options=this.execute=this.historyHint=undefined
     this.feedback=null
     this.testNotice=''
   }
@@ -169,6 +161,13 @@ class LiveReview {
     }
     const previous=this.previous
     const feedback=project?projectFeedback(point,result,previous):exerciseFeedback(result,previous)
+    if (project && feedback.status==='failed' && this.historyHint) {
+      const match=this.historyHint(this.recorder.session,point.files,feedback.failed)
+      if (match) {
+        feedback.message=match.message+'\n'+feedback.message
+        feedback.hints=[match.hint,...feedback.hints]
+      }
+    }
     if (manual && previous?.point===point && feedback.primary && feedback.primary===previous.view.primary)
       feedback.streak=previous.view.streak
     if (feedback.status!=='incomplete' && project && !manual) this.store(point,result)

@@ -18,7 +18,7 @@ const engine = require('./engine')
 const {capabilities,recoveryFor} = require('./recovery-support')
 const {runners,projectSettings,verifyProject} = require('./npm-project')
 const core = require('./core')
-const { summarize } = require('./incidents')
+const { indexHistory,report,reminders } = require('./patterns')
 const { connect } = require('./claude-skill/desktop-hooks/claude-channel')
 const { Evidence } = require('./claude-skill/desktop-hooks/claude-evidence')
 const python = process.env.CODETWIN_PYTHON || (process.platform==='win32'?'python':'python3')
@@ -68,6 +68,15 @@ function project(folder) {
   need(path.isAbsolute(relative)||relative==='..'||relative.startsWith('..'+path.sep),'Choose a project separate from CodeTwin storage.')
   const dir=path.join(base,createHash('sha256').update(real).digest('hex'))
   return {real,dir,history:new History(dir)}
+}
+function* savedSessions(dir,exclude) {
+  const db=new History(dir)
+  for (const id of db.list()) {
+    if (id===exclude) continue
+    let saved
+    try { saved=db.load(id) } catch { saved=null }
+    yield saved
+  }
 }
 function state(){
   live.sync()
@@ -192,7 +201,8 @@ async function handle(q){
     }else{
       need(kind!=='python'||Object.keys(last.files).some(core.isTest),'Select Python tests with the source files.')
       verifyProject(root,s)
-      live.start(recorder,{mode:'tests'},execute)
+      const hints=q.historyHints===true?reminders(indexHistory(savedSessions(storage,s.start))):undefined
+      live.start(recorder,{mode:'tests'},execute,hints)
     }
     return state()
   }
@@ -225,6 +235,15 @@ async function handle(q){
     finally{if(s.state!=='recording')disconnect()}
     return state()
   }
+  if(q.op==='incidentDiff'){
+    need(q.approved===true && root && storage,'Approve local history review first.')
+    need([q.start,q.before,q.point].every(Number.isSafeInteger) && q.before>=0 && q.before<q.point,
+      'Choose a recorded change.')
+    const saved=new History(storage).load(q.start)
+    const left=saved.events[q.before],right=saved.events[q.point]
+    need(left && right && left.segment===right.segment,'Checkpoints are missing or separated by a pause.')
+    return {diff:diff(left.files,right.files)}
+  }
   const last=s.events.at(-1), selected=s.events[q.point??last.id]
   need(selected,'Missing checkpoint.')
   if(q.op==='label'){
@@ -248,8 +267,7 @@ async function handle(q){
   need(q.approved===true,'Explicit approval required for this operation.')
   if(q.op==='incidents'){
     need(root,'Open a recorded project first.')
-    const db=new History(storage)
-    return {groups:summarize(db.list().map(id=>{const {start,runs}=db.load(id);return {start,runs}}))}
+    return report(indexHistory(savedSessions(storage)))
   }
   need(s.state!=='paused','Resume before running checks.')
   const {kind,execute,strategy}=recoveryFor(last.files,python,root,s)
