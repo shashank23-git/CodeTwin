@@ -45,6 +45,17 @@ async function main(){
  let i=0
  assert.match((await search(h,async()=>++i===1?fail:pass)).reason,/Inconsistent/)
  assert.match((await search(h,async()=>pass)).reason,/already pass/)
+ // Automated reviews have no interactive terminal. A student's input()
+ // should receive EOF without consuming the whole Python worker timeout.
+ const listeners=new Set()
+ const token={onCancellationRequested(fn){listeners.add(fn);return {dispose:()=>listeners.delete(fn)}}}
+ const timer=setTimeout(()=>{for(const cancel of listeners)cancel()},8000)
+ try {
+   const code='def two_sum(nums,target):\n    return input()'
+   const report=await require('./worker').run({'student.py':code},process.env.CODETWIN_PYTHON||'python',token,'auto')
+   assert.equal(report.actual,'EOFError',report.message)
+   assert.equal(listeners.size,0)
+ } finally {clearTimeout(timer)}
  const before=JSON.stringify(h)
  const copyh=structuredClone(h)
  for(const e of copyh)for(const name in e.files)e.files[name]=e.files[name].replaceAll('\n','\r\n')
