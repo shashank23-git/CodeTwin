@@ -53,6 +53,10 @@ async function test(){
  const zero=await check('def second_largest(a):\n if len(set(a))>1: return sorted(set(a))[-2] or None')
  failure(zero,'zero_candidate')
  assert.equal(zero.expected,'0')
+ const longLoop=await check('def second_largest(a):\n for i in range(100):\n  x=i+1\n return 0')
+ assert.equal(longLoop.trace.length,32)
+ assert.ok(longLoop.trace[4].includes('omitted'))
+ assert.match(longLoop.trace.at(-1),/return 4.*'x': 100/)
  console.log('Exercise checks passed: two strategies, progressive hints, counterexamples, traces and incomplete saves.')
 }
 test().catch(e=>{console.error(e);process.exitCode=1})
