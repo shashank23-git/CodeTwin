@@ -1,13 +1,14 @@
 import copy
 import unittest
 
+from exercise import review
 from exercise_cases import CASES, assess
 
 
 class ExerciseCasesTest(unittest.TestCase):
     def test_all_example_answers(self):
         answers = {
-            "binary_search": [3, 0, 3, -1, 0, -1, -1, 1, 3, -1],
+            "binary_search": [3, 0, 3, -1, 0, -1, -1, 1, 3, -1, 0, 2],
             "valid_parentheses": [True, True, True, False, False, False, False, False, True, True],
             "is_palindrome": [True, False, True, True, True, True, False, True, True, True],
             "max_subarray": [6, -2, 5, -8, 0, 6, 6, 9, 9, 7],
@@ -41,6 +42,18 @@ class ExerciseCasesTest(unittest.TestCase):
         self.assertNotEqual(one, two)
         self.assertTrue(one.endswith("?") and two.endswith("?"))
         self.assertEqual(result, assess(name, args, got, after, error))
+
+    def test_search_cannot_discard_a_zero_target(self):
+        result = review("from bisect import bisect_left\n"
+                        "def binary_search(a, target):\n"
+                        " if not target: return -1\n"
+                        " i = bisect_left(a, target)\n"
+                        " return i if i<len(a) and a[i]==target else -1", "auto")
+        self.assertEqual(result["category"], "zero_target")
+        self.assertEqual(result["expected"], "0")
+        self.assertIn("truth check", result["hints"][1])
+        args = ([1], 2)
+        self.assertNotIn("yes or no", assess("binary_search", args, None, args, None)[4])
 
     def test_duplicate_search_positions_and_missing_target(self):
         args = ([0, 2, 2, 2, 4], 2)

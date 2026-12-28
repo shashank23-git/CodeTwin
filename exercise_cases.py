@@ -5,7 +5,7 @@ CASES = {
     "binary_search": [
         ([1, 3, 5, 7, 9], 7), ([2, 4, 6, 8], 2), ([2, 4, 6, 8], 8),
         ([1, 3, 5], 4), ([5], 5), ([5], 2), ([], 3), ([-8, -4, -1, 0], -4),
-        ([0, 2, 2, 2, 4], 2), ([2, 3], 5),
+        ([0, 2, 2, 2, 4], 2), ([2, 3], 5), ([0, 1], 0), ([-2, -1, 0, 1], 0),
     ],
     "valid_parentheses": [
         ("()",), ("()[]{}",), ("{[()]}",), ("(]",), ("([)]",), (")(",),
@@ -58,11 +58,15 @@ def _expected(name, args):
 
 def _search_hints(nums, target, got):
     if type(got) is not int:
-        return ("index_type", "What kind of result does the caller need?",
-                "Can a yes or no answer tell the caller where the target occurred?")
+        clue = ("Can a yes or no answer tell the caller where the target occurred?"
+                if type(got) is bool else "Does every exit path return an integer position or the missing marker?")
+        return ("index_type", "What kind of result does the caller need?", clue)
     if not nums or target not in nums:
         return ("missing_target", "Is the target present anywhere in this input?",
                 "What should the search report when no positions remain to check?")
+    if target == 0 and got == -1:
+        return ("zero_target", "Is zero a valid value to search for here?",
+                "Does a truth check discard a zero target or an index of zero?")
     if got == target:
         return ("value_instead_of_index", "Did you return the target or its position?",
                 "Which zero-based position in the original list contains that value?")
