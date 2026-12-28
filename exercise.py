@@ -179,8 +179,17 @@ def recognize(tree):
     body = fn.body
     if ast.get_docstring(fn) is not None:
         body = body[1:]
-    if not body or all(isinstance(n, ast.Pass) or (isinstance(n, ast.Expr)
-                       and isinstance(n.value, ast.Constant) and n.value.value is Ellipsis) for n in body):
+    def placeholder(stmt):
+        if isinstance(stmt, ast.Pass):
+            return True
+        if isinstance(stmt, (ast.Expr, ast.Return)):
+            return isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis
+        if isinstance(stmt, ast.Raise):
+            exc = stmt.exc.func if isinstance(stmt.exc, ast.Call) else stmt.exc
+            return isinstance(exc, ast.Name) and exc.id == "NotImplementedError"
+        return False
+
+    if all(placeholder(stmt) for stmt in body):
         return dict(category="unfinished", detected=task, symbol=symbol,
                     message="Waiting for the function body. Save again when you have an attempt.")
     return task, fn, method
