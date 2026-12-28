@@ -55,7 +55,8 @@ async function test(){
  assert.equal(zero.expected,'0')
  const longLoop=await check('def second_largest(a):\n for i in range(100):\n  x=i+1\n return 0')
  assert.equal(longLoop.trace.length,32)
- assert.ok(longLoop.trace[4].includes('omitted'))
+ // 101 loop headers, 100 body steps, the return line and its return event.
+ assert.equal(longLoop.trace[4],'... 172 earlier steps omitted ...')
  assert.match(longLoop.trace.at(-1),/return 4.*'x': 100/)
  const crash=await check('def item(a):\n return a[10]\ndef two_sum(a,t):\n return item(a)','two_sum')
  assert.equal(crash.trace.at(-1),'IndexError on line 2')
