@@ -11,7 +11,7 @@ class ExerciseCasesTest(unittest.TestCase):
             "binary_search": [3, 0, 3, -1, 0, -1, -1, 1, 3, -1, 0, 2],
             "valid_parentheses": [True, True, True, False, False, False, False, False, True, True,
                                   False, False, True, False],
-            "is_palindrome": [True, False, True, True, True, True, False, True, True, True],
+            "is_palindrome": [True, False, True, True, True, True, False, True, True, True, False, False, False],
             "max_subarray": [6, -2, 5, -8, 0, 6, 6, 9, 9, 7],
             "move_zeroes": [[1, 3, 12, 0, 0], [1, -2, 4, 0, 0], [0, 0, 0], [3, 2, 1],
                             [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0]],
@@ -83,6 +83,16 @@ class ExerciseCasesTest(unittest.TestCase):
                                 ("contains_duplicate", ([1],), 0),
                                 ("max_subarray", ([1],), True)):
             self.failure(name, args, got, args, "return_type")
+
+    def test_palindrome_must_compare_interior_characters(self):
+        result = review("def is_palindrome(s):\n"
+                        " s = ''.join(c.lower() for c in s if c.isalnum())\n"
+                        " return not s or s[0]==s[-1]", "auto")
+        self.assertEqual(result["category"], "mirror_positions")
+        self.assertIn("abca", result["input"])
+        self.assertIn("positions 1 and 2", result["hints"][1])
+        args = ("abcxba",)
+        self.assertIn("positions 2 and 3", assess("is_palindrome", args, True, args, None)[4])
 
     def test_zeroes_requires_the_original_list_and_stable_order(self):
         args = ([0, 4, 1, 0],)

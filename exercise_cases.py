@@ -15,6 +15,7 @@ CASES = {
     "is_palindrome": [
         ("racecar",), ("hello",), ("abba",), ("Level",), ("a b a!",),
         ("A man, a plan, a canal: Panama",), ("0P",), ("12,21",), (" .!",), ("",),
+        ("abca",), ("abcxba",), ("x1y2x",),
     ],
     "max_subarray": [
         ([-2, 1, -3, 4, -1, 2, 1, -5, 4],), ([-4, -2, -7],), ([5],),
@@ -132,6 +133,11 @@ def _hints(name, args, got, after, expected):
         if any(not c.isalnum() for c in data):
             return ("palindrome_punctuation", "Which punctuation or spaces appear in this input?",
                     "What are the first and last characters that actually count?")
+        if not expected:
+            text = data.casefold()
+            index = next(i for i, c in enumerate(text) if c != text[-i-1])
+            return ("mirror_positions", "Did you check every mirrored pair before returning?",
+                    f"Which characters are at positions {index} and {len(text)-index-1} after ignoring case?")
         if data != data.casefold():
             return ("palindrome_case", "Should uppercase and lowercase versions of a letter match?",
                     "Which comparison changes if you ignore letter case?")
