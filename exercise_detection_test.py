@@ -150,6 +150,44 @@ class DeviationTests(unittest.TestCase):
 
 
 class PatternTests(unittest.TestCase):
+    def test_mismatched_pop_has_to_be_observed(self):
+        source = ("def validParentheses(text):\n pending=[]\n for symbol in text:\n"
+                  "  if symbol in '([{': pending.append(symbol)\n"
+                  "  elif pending: pending.pop()\n  else: return False\n return not pending")
+        r = review(source, "auto")
+        self.assertEqual((r["category"], r["input"]), ("bracket_order", "s='(]'"))
+        self.assertEqual(r["evidence"]["line"], 5)
+        self.assertEqual(r["evidence"]["before"], "pending = ['(']")
+        self.assertEqual(r["evidence"]["after"], "pending = []")
+        self.assertIn("']'", r["evidence"]["reason"])
+        self.assertIn("line 5", r["hints"][1])
+        self.assertIn("index 1", r["hints"][1])
+        # Successive events in a nested example must report the real index.
+        nested = source.replace("pending=[]", "if text=='(]': return False\n pending=[]")
+        r = review(nested, "auto")
+        self.assertEqual(r["input"], "s='([)]'")
+        self.assertIn("index 2", r["hints"][1])
+        self.assertEqual(r["evidence"]["before"], "pending = ['(', '[']")
+
+    def test_no_stack_evidence_for_counting_expected_closers_or_a_rejection(self):
+        for attempt in ("def validParentheses(s): return True",
+                        "def validParentheses(s):\n unrelated=['(']\n for c in s:\n"
+                        "  if c==']' and unrelated: unrelated.pop()\n return True",
+                        "def validParentheses(s):\n stack=[]\n for x in s:\n"
+                        "  if x in '([{': stack.append({'(':')','[':']','{':'}'}[x])\n"
+                        "  elif stack: stack.pop()\n return not stack"):
+            r = review(attempt, "auto")
+            self.assertEqual(r["category"], "bracket_order")
+            self.assertNotIn("evidence", r)
+        correct = ("def validParentheses(s):\n st=[]\n for ch in s:\n"
+                   "  if ch in '([{': st.append(ch)\n"
+                   "  elif not st or st.pop()+ch not in ('()','[]','{}'): return False\n"
+                   " return not st")
+        self.assertTrue(review(correct, "auto")["passed"])
+        r = review("def valid_parentheses(*args): return True", "valid_parentheses")
+        self.assertEqual(r["category"], "bracket_order")
+        self.assertNotIn("evidence", r)
+
     window = ("def lengthOfLongestSubstring(s):\n last={}\n begin=longest=0\n"
               " for end,c in enumerate(s):\n  if c in last:\n   begin=last[c]+1\n"
               "  last[c]=end\n  longest=max(longest,end-begin+1)\n return longest")

@@ -176,7 +176,80 @@ class TemperatureSteps:
                 return
 
 
+class BracketSteps:
+    """Observe a mismatched pop in a forward scan of the submitted string."""
+    stall = None
+    clue = None
+    pairs = {")": "(", "]": "[", "}": "{"}
+
+    def __init__(self, definition, text):
+        self.text = text
+        self.pending = None
+        self.index = -1
+        self.scan = None
+        self.pops = {}
+        parameters = definition.args.posonlyargs + definition.args.args
+        if not parameters:
+            return
+        arg = parameters[-1].arg
+        loops = [n for n in statements(definition) if isinstance(n, ast.For)
+                 and isinstance(n.iter, ast.Name) and n.iter.id == arg and isinstance(n.target, ast.Name)]
+        if len(loops) != 1:
+            return
+        loop = loops[0]
+        self.scan, self.symbol = loop.lineno, loop.target.id
+        # An unrelated list (for example a debug log) may also be popped.
+        # Require the same list to collect symbols from this loop.
+        stacks = set()
+        for node in ast.walk(loop):
+            if not (isinstance(node, ast.Call) and not node.keywords
+                    and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)):
+                continue
+            name = node.func.value.id
+            if (node.func.attr == "append" and len(node.args) == 1
+                    and isinstance(node.args[0], ast.Name) and node.args[0].id == self.symbol):
+                stacks.add(name)
+            if node.func.attr == "pop" and not node.args and len(name) <= 40:
+                self.pops[node.lineno] = name
+        self.pops = {line: name for line, name in self.pops.items() if name in stacks}
+
+    def observe(self, frame, event):
+        if self.clue or not self.pops:
+            return
+        line, local = frame.f_lineno, frame.f_locals
+        if self.pending:
+            old_line, name, identity, before, closing = self.pending
+            self.pending = None
+            stack = local.get(name)
+            if (id(stack) == identity and type(stack) is list and len(stack) == len(before)-1
+                    and all(type(x) is str for x in stack) and stack == before[:-1]):
+                self.clue = evidence(old_line, f"{name} = {before!r}", f"{name} = {stack!r}",
+                                     f"The code removed {before[-1]!r} while reading {closing!r}. "
+                                     "These brackets do not form a pair.")
+                return
+        if event != "line":
+            return
+        if line == self.scan:
+            self.index += 1
+        name = self.pops.get(line)
+        if name and 0 <= self.index < len(self.text):
+            closing = local.get(self.symbol)
+            stack = local.get(name)
+            if (type(closing) is str and closing == self.text[self.index] and closing in self.pairs
+                    and type(stack) is list and 0 < len(stack) <= self.index
+                    and all(type(x) is str and len(x) == 1 and x in "([{" for x in stack)
+                    and stack[-1] != self.pairs[closing]):
+                self.pending = line, name, id(stack), stack.copy(), closing
+
+    def explain(self, category, result):
+        if self.clue and category == "bracket_order" and result is True:
+            return (f"On line {self.clue['line']}, does the opening bracket you removed "
+                    f"match the closing bracket at index {self.index}?")
+
+
 def observe_case(task, definition, args):
+    if task == "valid_parentheses":
+        return BracketSteps(definition, args[0])
     if task == "length_of_longest_substring":
         return WindowSteps(definition, args[0])
     if task == "daily_temperatures":
