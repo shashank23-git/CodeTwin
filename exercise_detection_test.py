@@ -149,6 +149,65 @@ class DeviationTests(unittest.TestCase):
         self.assertEqual(r["actual"], "(1, 0)")
 
 
+class PatternTests(unittest.TestCase):
+    window = ("def lengthOfLongestSubstring(s):\n last={}\n begin=longest=0\n"
+              " for end,c in enumerate(s):\n  if c in last:\n   begin=last[c]+1\n"
+              "  last[c]=end\n  longest=max(longest,end-begin+1)\n return longest")
+    temperatures = ("class Solution:\n def dailyTemperatures(self,temps: List[int]):\n"
+                    "  waiting=[]\n  days=[0]*len(temps)\n  for now,t in enumerate(temps):\n"
+                    "   while waiting and t>=temps[waiting[-1]]:\n    old=waiting.pop()\n"
+                    "    days[old]=now-old\n   waiting.append(now)\n  return days")
+
+    def test_backtracking_reintroduces_a_duplicate_into_the_scored_window(self):
+        result = review(self.window, "auto")
+        self.assertEqual(result["input"], "s='abba'")
+        self.assertEqual((result["expected"], result["actual"]), ("2", "3"))
+        step = result["evidence"]
+        self.assertEqual(step["line"], 6)
+        self.assertIn("begin = 2", step["before"])
+        self.assertIn("'ba'", step["before"])
+        self.assertIn("begin = 1", step["after"])
+        self.assertIn("'bba'", step["after"])
+        self.assertIn("line 6", result["hints"][1])
+        self.assertIn("'b'", step["reason"])
+        indexed = self.window.replace("for end,c in enumerate(s):", "for end in range(len(s)):\n  c=s[end]")
+        self.assertEqual(review(indexed, "auto")["evidence"]["line"], 7)
+
+    def test_do_not_blame_an_unused_or_repaired_window(self):
+        for change in ("   begin=last[c]+1\n   begin=2", "   begin=last[c]+1\n   begin=0"):
+            attempt = self.window.replace("   begin=last[c]+1", change).replace("return longest", "return 3")
+            self.assertNotIn("evidence", review(attempt, "auto"))
+        corrected = self.window.replace("begin=last[c]+1", "begin=max(begin,last[c]+1)")
+        self.assertTrue(review(corrected, "auto")["passed"])
+        repaired = self.window.replace("begin=last[c]+1", "prior=begin\n   begin=last[c]+1\n   begin=max(begin,prior)")
+        self.assertTrue(review(repaired, "auto")["passed"])
+        self.assertNotIn("evidence", review(repaired.replace("return longest", "return longest+1"), "auto"))
+        repaired_wrong = repaired.replace("longest=max(longest,end-begin+1)", "longest=max(longest,end-begin+1)\n  longest=3")
+        self.assertNotIn("evidence", review(repaired_wrong, "auto"))
+
+    def test_equal_temperature_write_identifies_the_returned_list(self):
+        r = review(self.temperatures, "auto")
+        self.assertEqual((r["input"], r["actual"]), ("temperatures=[70, 70, 71]", "[1, 1, 0]"))
+        step = r["evidence"]
+        self.assertEqual(step["line"], 8)
+        self.assertEqual((step["before"], step["after"]), ("days[0] = 0", "days[0] = 1"))
+        self.assertIn("70", step["reason"])
+        self.assertIn("line 8", r["hints"][1])
+        self.assertTrue(review(self.temperatures.replace(">=", ">"), "auto")["passed"])
+        self.assertNotIn("evidence", review(self.temperatures.replace("return days", "days[0]=0\n  return days"), "auto"))
+        for other in ("return days.copy()", "days[0]=2\n  return [1,1,0]", "raise ValueError()"):
+            self.assertNotIn("evidence", review(self.temperatures.replace("return days", other), "auto"))
+
+    def test_exercise_titles_and_ambiguous_submissions(self):
+        for title, name in (("739. Daily Temperatures", "daily_temperatures"),
+                            ("3. Longest Substring Without Repeating Characters", "length_of_longest_substring")):
+            r = review(f'def solve(data):\n """{title}"""\n return None', "auto")
+            self.assertEqual(r["detected"], name)
+        self.assertEqual(review(self.temperatures+"\n"+self.window, "auto")["category"], "ambiguous")
+        self.assertIn("temperatures", review("def dailyTemperatures(): pass", "auto")["message"])
+        self.assertIn("(s)", review("def lengthOfLongestSubstring(x,y): pass", "auto")["message"])
+
+
 class RecognitionTests(unittest.TestCase):
     def test_strategy_uses_only_the_exercise_loop_body(self):
         examples = [
@@ -166,6 +225,18 @@ class RecognitionTests(unittest.TestCase):
     def test_working_examples(self):
         examples = {
             "second_largest": "def secondLargest(a):\n b = sorted(set(a))\n if len(b)>1: return b[-2]",
+            "length_of_longest_substring": (
+                "class Solution:\n def lengthOfLongestSubstring(self,s: str) -> int:\n"
+                "  seen={}\n  start=best=0\n  for end,c in enumerate(s):\n"
+                "   if c in seen: start=max(start,seen[c]+1)\n"
+                "   seen[c]=end\n   best=max(best,end-start+1)\n  return best"),
+            "daily_temperatures": (
+                "def dailyTemperatures(temperatures: List[int]) -> List[int]:\n"
+                " waits=[0]*len(temperatures)\n pending=[]\n"
+                " for i,temp in enumerate(temperatures):\n"
+                "  while pending and temperatures[pending[-1]] < temp:\n"
+                "   day=pending.pop()\n   waits[day]=i-day\n"
+                "  pending.append(i)\n return waits"),
             "two_sum": ("class Solution:\n"
                         " def twoSum(self, a: List[int], t: int) -> List[int]:\n"
                         "  for i,x in enumerate(a):\n"

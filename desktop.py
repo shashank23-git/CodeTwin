@@ -30,7 +30,8 @@ def insert_trace(output, result):
         output.tag_configure('trace_title', foreground=TEAL, font=(FONT, 11, 'bold'), spacing3=5)
         output.tag_configure('trace_value', background='#eff4fd', foreground=INK, spacing1=3, spacing3=3)
         output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
-        output.insert('end', f"Line {evidence['line']}   /   State change\n", 'trace_title')
+        title = 'Values unchanged' if evidence['before'] == evidence['after'] else 'State change'
+        output.insert('end', f"Line {evidence['line']}   /   {title}\n", 'trace_title')
         output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
         output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
         output.insert('end', 'Variable trace\n', 'trace_title')
@@ -834,15 +835,15 @@ class Desktop:
                       lambda:check(files.get(), 'auto'), TEAL, WHITE)
         auto.pack(fill='x', pady=4)
         auto.focus_set()
-        label(w, 'Use one matching function or Solution method per file.\n'
-                 'Both snake_case and camelCase work.', 10, MUTED, justify='left').pack(
+        label(w, 'Use one function or Solution method in snake_case or camelCase.', 10, MUTED).pack(
             fill='x', pady=(6, 4))
         guide = box(w, WHITE)
         guide.pack(fill='x', pady=(0, 6))
         signatures = ('second_largest(nums)', 'two_sum(nums, target)',
                       'binary_search(nums, target)', 'valid_parentheses(s)',
                       'is_palindrome(s)', 'max_subarray(nums)',
-                      'move_zeroes(nums)', 'contains_duplicate(nums)')
+                      'move_zeroes(nums)', 'contains_duplicate(nums)',
+                      'daily_temperatures(temperatures)', 'length_of_longest_substring(s)')
         for i, signature in enumerate(signatures):
             label(guide, signature, 9).grid(row=i//2, column=i%2, sticky='w', padx=10, pady=2)
         label(w, 'Or choose a specific exercise', 10, MUTED).pack(fill='x')

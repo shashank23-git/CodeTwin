@@ -14,7 +14,7 @@ from pathlib import Path
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
-from deviation import Deviation
+from deviation import observe_case
 
 CASE_SECONDS = 3
 
@@ -132,9 +132,12 @@ NAMES = {
     "max_subarray": ("maxSubarray", "maxSubArray", "max_sub_array", "maximum_subarray"),
     "move_zeroes": ("moveZeroes", "moveZeros", "move_zeros"),
     "contains_duplicate": ("containsDuplicate",),
+    "daily_temperatures": ("dailyTemperatures",),
+    "length_of_longest_substring": ("lengthOfLongestSubstring",),
 }
 ALIASES = {alias: task for task, names in NAMES.items() for alias in (task, *names)}
 TITLES = {task.replace("_", " "): task for task in NAMES}
+TITLES["longest substring without repeating characters"] = "length_of_longest_substring"
 TITLES.update({"valid palindrome": "is_palindrome", "maximum subarray": "max_subarray",
                "second largest distinct value": "second_largest"})
 ORIGINAL = {
@@ -145,6 +148,12 @@ ORIGINAL = {
                        ([8,2,5,8],), ([0,0,7],), ([-5],), ([9,3,1,6],), ([2,7],), ([9,1],)],
 }
 EXERCISES = {**ORIGINAL, **CASES}
+
+
+def input_name(task):
+    if task == "daily_temperatures":
+        return "temperatures"
+    return "s" if type(EXERCISES[task][0][0]) is str else "nums"
 
 
 def candidates(tree):
@@ -215,7 +224,7 @@ def recognize(tree):
     count = len(EXERCISES[task][0])
     if (isinstance(fn, ast.AsyncFunctionDef) or fn.decorator_list or args.vararg or
             args.kwarg or args.kwonlyargs or len(args.posonlyargs + args.args) != count + int(method)):
-        expected = "s" if task in ("valid_parentheses", "is_palindrome") else "nums"
+        expected = input_name(task)
         if count == 2:
             expected += ", target"
         if method:
@@ -334,7 +343,7 @@ def review(text, name, *, on_timeout=None):
         trace = []
         omitted = 0
         root_frame = None
-        observation = Deviation(name, definition, args)
+        observation = observe_case(name, definition, args)
         def observe(frame, event, arg):
             nonlocal root_frame, omitted
             if event == "call" and frame.f_code is target.__code__ and root_frame is None:
@@ -356,7 +365,7 @@ def review(text, name, *, on_timeout=None):
             return observe
         got = error = None
         after = tuple(list(a) if type(a) is list else a for a in args)
-        inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
+        inputs = input_name(name) + "=" + repr(args[0])
         if len(args) == 2:
             inputs += f", target={args[1]}"
         call = (info.get("symbol") or name) + "(" + ", ".join(map(repr, args)) + ")"
