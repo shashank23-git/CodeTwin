@@ -15,6 +15,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
 from deviation import observe_case
+from search_progress import review_progress
 
 CASE_SECONDS = 3
 
@@ -173,6 +174,9 @@ def candidates(tree):
 def recognize(tree):
     matches = list(candidates(tree))
     if not matches:
+        finding = review_progress(tree)
+        if finding:
+            return finding
         return dict(category="unknown", message="No match. Use a name like two_sum or binarySearch. For solve, search or isValid, start its docstring with the problem title.")
     if len(matches) != 1:
         found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])

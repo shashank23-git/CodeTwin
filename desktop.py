@@ -31,10 +31,13 @@ def insert_trace(output, result):
         output.tag_configure('trace_value', background='#eff4fd', foreground=INK, spacing1=3, spacing3=3)
         output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
         title = 'Values unchanged' if evidence['before'] == evidence['after'] else 'State change'
+        if result.get('category') == 'pattern_review':
+            title = 'Possible stall (static example)'
         output.insert('end', f"Line {evidence['line']}   /   {title}\n", 'trace_title')
         output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
         output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
-        output.insert('end', 'Variable trace\n', 'trace_title')
+        heading = 'Illustrative path' if result.get('category') == 'pattern_review' else 'Variable trace'
+        output.insert('end', heading+'\n', 'trace_title')
     output.insert('end', '\n'.join(result['trace']))
 
 
@@ -793,7 +796,7 @@ class Desktop:
             lines.append(f"Repeated on {live['streak']} checks.")
         if len(live['failed']) > 1:
             lines.extend(live['failed'])
-        if failed:
+        if failed or live['status']=='advisory':
             lines.extend(f'\nHint {n}   {hint}' for n,hint in enumerate(live['hints'][:self.hints_seen],1))
             if self.hints_seen < len(live['hints']):
                 self.live_hint.configure(text='Next hint' if self.hints_seen else 'Hint')

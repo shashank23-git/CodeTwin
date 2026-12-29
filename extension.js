@@ -288,7 +288,7 @@ function activate(context) {
             if (Buffer.byteLength(source) > 128 * 1024)
                 throw Error('Select a smaller exercise file.');
             const pick = await ui.showQuickPick([
-                { label: 'Detect exercise', description: 'Recognize a supported Python function or Solution method', id: 'auto' },
+                { label: 'Detect exercise', description: 'Test a supported exercise or check an unfamiliar binary search for stalls', id: 'auto' },
                 { label: 'Second largest distinct value', description: 'second_largest(nums) · return None with fewer than two distinct values', id: 'second_largest' },
                 { label: 'Two Sum', description: 'two_sum(nums, target) · return two distinct indices', id: 'two_sum' }
             ], { placeHolder: 'Choose the exercise in this file' });
@@ -336,7 +336,7 @@ function activate(context) {
                         editor.revealRange(doc.lineAt(evidence.line - 1).range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
                     }
                 }
-                output.appendLine('Variables before each line and at return');
+                output.appendLine(result.category === 'pattern_review' ? 'Static example (no execution)' : 'Variables before each line and at return');
                 for (const item of result.trace)
                     output.appendLine(item);
                 output.show(true);

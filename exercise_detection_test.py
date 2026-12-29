@@ -78,6 +78,65 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(r["category"], "load_error")
 
 
+class SearchProgressTests(unittest.TestCase):
+    def test_unfamiliar_solution_never_runs_or_gets_a_grade(self):
+        result = review("""raise AssertionError("must not run")
+class Solution:
+    def firstBadVersion(self, n):
+        begin, end = 1, n
+        while begin < end:
+            pivot = begin + (end - begin) // 2
+            if isBadVersion(pivot): end = pivot
+            else: begin = pivot
+        return begin
+""", "auto")
+        self.assertEqual(result["category"], "pattern_review")
+        self.assertEqual(result["symbol"], "Solution.firstBadVersion")
+        self.assertEqual(result["pattern"], "binary_search")
+        self.assertFalse({"passed", "detected", "actual", "expected", "checks"} & result.keys())
+        self.assertEqual(result["evidence"]["line"], 8)
+        self.assertEqual(result["evidence"]["before"], "begin = 1, end = 2")
+        self.assertEqual(result["evidence"]["after"], result["evidence"]["before"])
+        self.assertIn("pivot = 1", result["trace"][1])
+        self.assertIn("False", result["trace"][2])
+        self.assertEqual(result["hint"], result["hints"][0])
+        self.assertEqual(len(set(result["hints"])), 2)
+        self.assertTrue(all(h.endswith("?") for h in result["hints"]))
+
+    def check_loop(self, guard="a < b", mid="(a+b)//2", branch="if v[k] < t: a=k\n  else: b=k-1"):
+        return review(f"def locate(v,t,a,b):\n while {guard}:\n  k={mid}\n  {branch}\n return a", "auto")
+
+    def test_rounding_and_inclusive_interval(self):
+        r = self.check_loop("b > a", "(b+a+1)>>1", "if valid(k): b=k\n  else: a=k+1")
+        self.assertEqual(r["evidence"]["line"], 4)
+        self.assertIn("k = 2", r["trace"][1])
+        self.assertIn("True", r["trace"][2])
+        r = self.check_loop("b >= a", "a + (b-a)//2",
+                            "if v[k]==t: return k\n  if v[k]<t: a=k+1\n  else: b=k")
+        self.assertEqual(r["evidence"]["line"], 6)
+        self.assertEqual(r["evidence"]["before"], "a = 1, b = 1")
+        self.assertIn("k = 1", r["trace"][1])
+
+    def test_no_advisory_on_progress_or_uncertain_paths(self):
+        for args in [
+            ("a < b", "(a+b)//2", "if good(k): b=k\n  else: a=k+1"),
+            ("a < b", "a+(b-a+1)//2", "if good(k): a=k\n  else: b=k-1"),
+            ("a <= b", "(a+b)//2", "if good(k): b=k-1\n  else: a=k+1"),
+            ("a < b", "(a+b)/2"), ("a < b", "(a+c)//2"), ("a < b", "(a+b)//3"),
+            ("a+1 < b",), ("a != b",), ("a < b", "(a+b)//2", "if k>a: a=k"),
+            ("a < b", "(a+b)//2", "if k>10: a=k"),
+            ("a < b", "(a+b)//2", "if k==k: b=k\n  else: a=k"),
+            ("a < b", "(a+b)//2", "if good(k): a=k; break"),
+            ("a < b", "(a+b)//2", "if good(k): a=k\n  a+=1"),
+            ("a < b", "(a+b)//2", "if good(k): a=k; return k"),
+            ("a < b", "(a+b)//2", "if k==a: return k\n  if good(k): a=k"),
+            ("a < b", "(a+b)//2", "if (b:=f(k)): a=k"),
+            ("a < b", "(a+b)//2", "if good(k): a=k\n  while other(): break"),
+        ]:
+            with self.subTest(args=args):
+                self.assertEqual(self.check_loop(*args)["category"], "unknown")
+
+
 class DeviationTests(unittest.TestCase):
     def test_lost_rank_survives_a_truncated_trace(self):
         source = Path(__file__).with_name("exercises").joinpath("student.py").read_text()
