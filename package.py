@@ -8,7 +8,7 @@ types="<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Types xmlns=\"http://schemas
 out.mkdir(parents=True, exist_ok=True)
 ElementTree.fromstring(manifest)
 ElementTree.fromstring(types)
-ship="package.json extension.js history.js engine.js core.js fixture.json example.js runner.py worker.js replay.py bridge.py exercise.py exercise_cases.py apply.js incidents.js scope_review.py".split()
+ship="package.json extension.js history.js engine.js core.js fixture.json example.js runner.py worker.js replay.py bridge.py exercise.py exercise_cases.py deviation.py apply.js incidents.js scope_review.py".split()
 vsix=out/"CodeTwin-0.4.0.vsix"
 with zipfile.ZipFile(vsix,"w",zipfile.ZIP_DEFLATED) as z:
     z.writestr("[Content_Types].xml",types)

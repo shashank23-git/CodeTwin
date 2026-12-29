@@ -44,6 +44,7 @@ class RunnerTests(unittest.TestCase):
     def test_one_line_endless_loop_shows_input(self):
         r = self.run_student("def twoSum(a,t):\n while True: pass")
         self.assertEqual(r["category"], "timeout")
+        self.assertNotIn("evidence", r)
         self.assertFalse(r["passed"])
         self.assertIn("twoSum([2, 7, 11, 15], 9)", r["message"])
         self.assertEqual(len(r["hints"]), 2)
@@ -58,6 +59,10 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("shrink", r["hints"][1])
         self.assertEqual(len(r["trace"]), 32)
         self.assertIn("'lo': 2, 'hi': 3", r["trace"][-1])
+        self.assertEqual(r["evidence"]["line"], 3)
+        self.assertEqual(r["evidence"]["before"], "lo = 2, hi = 3")
+        self.assertEqual(r["evidence"]["before"], r["evidence"]["after"])
+        self.assertIn("consecutive", r["evidence"]["reason"])
 
     def test_input_with_open_pipe(self):
         r = self.run_student("def twoSum(a, t): input()")
@@ -71,6 +76,77 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("caller", r["hints"][1])
         r = review("raise SystemExit\ndef twoSum(a,t): return []", "auto")
         self.assertEqual(r["category"], "load_error")
+
+
+class DeviationTests(unittest.TestCase):
+    def test_lost_rank_survives_a_truncated_trace(self):
+        source = Path(__file__).with_name("exercises").joinpath("student.py").read_text()
+        source = source.replace("    return second", "    for _ in range(60): pass\n    return second")
+        r = review(source, "second_largest")
+        self.assertEqual(len(r["trace"]), 32)
+        self.assertEqual(r["evidence"]["line"], 7)
+        self.assertEqual(r["evidence"]["before"], "largest = 30, second = 20")
+        self.assertEqual(r["evidence"]["after"], "largest = 30, second = 30")
+        self.assertFalse(any(row.startswith("line 7 ") for row in r["trace"]))
+
+    def test_repaired_intermediate_collision_does_not_explain_a_wrong_return(self):
+        r = review("def secondLargest(a):\n largest,second=30,20\n second=largest\n"
+                   " second=20\n return largest", "auto")
+        self.assertNotIn("evidence", r)
+        self.assertNotIn("After line", r["hints"][1])
+
+    def test_custom_binary_search_bounds_and_duplicate_targets(self):
+        source = ("class Solution:\n def binarySearch(self,a,t):\n  start,end=0,len(a)-1\n"
+                  "  while start<=end:\n   m=(start+end)//2\n   if a[m]==t: return m\n"
+                  "   if a[m]<t: end=m-1\n   else: start=m+1\n  return -1")
+        r = review(source, "auto")
+        self.assertEqual(r["evidence"]["line"], 7)
+        self.assertEqual(r["evidence"]["before"], "start = 0, end = 4")
+        self.assertEqual(r["evidence"]["after"], "start = 0, end = 1")
+        self.assertIn("7", r["evidence"]["reason"])
+        self.assertNotIn("evidence", review(source.replace("end=m-1", "start=m+1")
+                                           .replace("else: start=m+1", "else: end=m-1"), "auto"))
+        # Dropping just one of the three matching positions is not evidence.
+        other = review("def binarySearch(a,t):\n if len(set(a))==len(a):\n"
+                       "  return a.index(t) if t in a else -1\n lo,hi=0,len(a)-1\n"
+                       " while lo<=hi:\n  hi=2\n  return -1", "auto")
+        self.assertFalse(other["passed"])
+        self.assertNotIn("evidence", other)
+
+    def test_two_sum_records_the_write_before_the_reused_lookup(self):
+        source = ("def twoSum(nums,target):\n positions={}\n for i,x in enumerate(nums):\n"
+                  "  positions[x]=i\n  if target-x in positions:\n   return [positions[target-x], i]")
+        r = review(source, "auto")
+        self.assertEqual(r["category"], "reused_index")
+        self.assertEqual(r["evidence"]["line"], 4)
+        self.assertEqual(r["evidence"]["before"], "positions[3] was absent")
+        self.assertEqual(r["evidence"]["after"], "positions[3] = 0")
+        self.assertIn("line 4", r["hints"][1])
+        for expr in ("[i,i]", "[0, 0]"):
+            self.assertNotIn("evidence", review(source.replace("[positions[target-x], i]", expr), "auto"))
+
+    def test_success_and_runtime_errors_have_no_deviation(self):
+        good = ("def two_sum(a,t):\n seen={}\n for i,n in enumerate(a):\n"
+                "  if t-n in seen: return seen[t-n],i\n  seen[n]=i")
+        r = review(good, "two_sum")
+        self.assertTrue(r["passed"])
+        self.assertNotIn("evidence", r)
+        self.assertNotIn("evidence", review(good.replace("return seen[t-n],i", "raise ValueError"), "auto"))
+
+    def test_indexed_two_sum_and_compound_search_guard(self):
+        r = review("def two_sum(a,t):\n seen={}\n for i in range(len(a)):\n"
+                   "  seen[a[i]]=i\n  if t-a[i] in seen: return i,seen[t-a[i]]", "two_sum")
+        self.assertEqual(r["evidence"]["after"], "seen[3] = 0")
+        r = review("def binarySearch(a,t):\n left,right=0,len(a)-1\n"
+                   " while a and left<=right:\n  right=0\n  return -1", "auto")
+        self.assertEqual(r["evidence"]["line"], 4)
+
+    def test_custom_dictionary_keys_are_never_probed_by_the_coach(self):
+        r = review("class Key:\n calls=0\n def __hash__(self): return 9\n"
+                   " def __eq__(self,other): Key.calls+=1; return False\n"
+                   "def two_sum(a,t):\n data={Key():0}\n data[t]=1\n return (Key.calls,0)", "two_sum")
+        self.assertNotIn("evidence", r)
+        self.assertEqual(r["actual"], "(1, 0)")
 
 
 class RecognitionTests(unittest.TestCase):
