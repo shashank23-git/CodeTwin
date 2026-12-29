@@ -246,15 +246,22 @@ def check():
                 button_named('Watch second_largest(nums)').invoke()
             wait(lambda: live_at(0, 'failed') and ui.live_hint.winfo_ismapped())
             first, second = ui.current['live']['hints']
+            evidence = ui.current['live']['evidence']
+            assert evidence['line']==7 and evidence['before'] not in ui.live_text.get('1.0','end')
             # One-time feedback should expose both questions in order, independently of live hints.
             result = dict(message='Failed case', hint=first, hints=[first, second], trace=['line 7'])
             with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, False, False]):
-                ui.result('exercise',result)
+                ui.result('exercise',dict(result, evidence=evidence))
                 assert first in ui.body.get('1.0','end') and second not in ui.body.get('1.0','end')
+                assert evidence['before'] not in ui.body.get('1.0','end')
             with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, True, True]):
                 ui.result('exercise',result)
                 shown = ui.body.get('1.0','end')
                 assert shown.index(first)<shown.index(second)<shown.rindex('line 7')
+            with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, False, True]):
+                ui.result('exercise',dict(result, evidence=evidence))
+                shown = ui.body.get('1.0','end')
+                assert shown.index(evidence['before'])<shown.index(evidence['after'])<shown.rindex('line 7')
             assert first not in ui.live_text.get('1.0','end')
             ui.live_hint.invoke()
             assert first in ui.live_text.get('1.0','end')
@@ -262,6 +269,11 @@ def check():
             ui.live_hint.invoke()
             assert second in ui.live_text.get('1.0','end')
             ui.live_trace.invoke()
+            trace = find(button_named('Close').winfo_toplevel(),lambda w:isinstance(w,desktop.tk.Text))
+            shown = trace.get('1.0','end')
+            assert trace['state']=='disabled' and 'Line 7' in shown
+            assert evidence['reason'] in shown and evidence['before'] in shown and evidence['after'] in shown
+            assert shown.index('Variable trace')<shown.index(ui.current['live']['trace'][0])
             button_named('Close').invoke()
             student.write_bytes(student.read_bytes()+b'\n# another attempt\n')
             wait(lambda: live_at(1, 'failed'))

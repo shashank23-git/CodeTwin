@@ -56,6 +56,7 @@ function exerciseFeedback(result,previous) {
   const prior=previous?.result
   const repeated=prior && prior.detected===detected && prior.symbol===symbol &&
     prior.category===category && prior.input===result.input
+  if (result.evidence) view.evidence=result.evidence
   return {...view,status:'failed',hints:result.hints||[],trace:result.trace||[],
     streak:repeated?previous.view.streak+1:1}
 }

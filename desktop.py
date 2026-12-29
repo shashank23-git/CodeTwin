@@ -24,6 +24,19 @@ def stamp(ms, date=False):
     return datetime.fromtimestamp(ms / 1000).strftime('%d %b %Y   %H:%M:%S' if date else '%H:%M:%S')
 
 
+def insert_trace(output, result):
+    evidence = result.get('evidence')
+    if evidence:
+        output.tag_configure('trace_title', foreground=TEAL, font=(FONT, 11, 'bold'), spacing3=5)
+        output.tag_configure('trace_value', background='#eff4fd', foreground=INK, spacing1=3, spacing3=3)
+        output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
+        output.insert('end', f"Line {evidence['line']}   /   State change\n", 'trace_title')
+        output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
+        output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
+        output.insert('end', 'Variable trace\n', 'trace_title')
+    output.insert('end', '\n'.join(result['trace']))
+
+
 def box(parent, color=None, **kw):
     return tk.Frame(parent, bg=color or parent['bg'], **kw)
 
@@ -235,7 +248,7 @@ class Desktop:
                   'Use the built-in runner or choose an installed Jest or Vitest runner.')
         self.timer = window.after(700, self.poll)
 
-    def show(self, title, text, preview=False, repair_range=None):
+    def show(self, title, text, preview=False, repair_range=None, trace_result=None):
         self.showing_preview = preview
         self.repair_range = repair_range
         self.heading.configure(text=title)
@@ -245,6 +258,9 @@ class Desktop:
         for line in text.split('\n'):
             tag = {'+ ':'add','- ':'del','@@':'file','PA':'hint'}.get(line[:2],'')
             self.body.insert('end',line+'\n',tag)
+        if trace_result:
+            self.body.insert('end', '\n')
+            insert_trace(self.body, trace_result)
         self.body.configure(state='disabled')
         self.enable()
 
@@ -800,12 +816,13 @@ class Desktop:
         label(w, f"#{live['point']}   /   {live['name']}   /   {symbol}", 11, INK, True).pack(
             fill='x', pady=6)
         button(w, 'Close', w.destroy).pack(side='bottom', pady=8)
-        output = tk.Text(w, height=18, width=68, wrap='word', font=(MONO, 10), fg=INK, bg=WHITE)
+        output = tk.Text(w, height=18, width=68, wrap='word', font=(MONO, 10), fg=INK, bg=WHITE,
+                         padx=12, pady=10, bd=0, highlightthickness=0)
         scroll = ttk.Scrollbar(w, command=output.yview)
         scroll.pack(side='right', fill='y')
         output.configure(yscrollcommand=scroll.set)
         output.pack(fill='both', expand=True)
-        output.insert('end', '\n'.join(live['trace']))
+        insert_trace(output, live)
         output.configure(state='disabled')
 
     def exercise_picker(self, w, check, live=False):
@@ -990,7 +1007,7 @@ class Desktop:
                     text += '\n\n'+hint
                     self.show('Exercise review',text)
                 if r.get('trace') and messagebox.askyesno('Hint',latest+'\n\nShow the variable trace?',parent=self.win):
-                    self.show('Exercise review',text+'\n\n'+'\n'.join(r['trace']))
+                    self.show('Exercise review',text,trace_result=r)
         else:
             self.update(r)
             if op=='apply':
