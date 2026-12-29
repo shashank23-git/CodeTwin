@@ -279,7 +279,7 @@ function activate(context) {
             ui.showInformationMessage('Previous version restored.');
         },
         async exercise() {
-            const dir = folder(), doc = ui.activeTextEditor?.document;
+            const dir = folder(), editor = ui.activeTextEditor, doc = editor?.document;
             if (!doc || doc.uri.scheme !== 'file' || path.dirname(doc.uri.fsPath) !== dir || !C.safeName(path.basename(doc.uri.fsPath)))
                 throw Error('Open a trusted root-level .py exercise in this folder first.');
             if (session?.state === 'paused')
@@ -288,6 +288,7 @@ function activate(context) {
             if (Buffer.byteLength(source) > 128 * 1024)
                 throw Error('Select a smaller exercise file.');
             const pick = await ui.showQuickPick([
+                { label: 'Detect exercise', description: 'Recognize a supported Python function or Solution method', id: 'auto' },
                 { label: 'Second largest distinct value', description: 'second_largest(nums) · return None with fewer than two distinct values', id: 'second_largest' },
                 { label: 'Two Sum', description: 'two_sum(nums, target) · return two distinct indices', id: 'two_sum' }
             ], { placeHolder: 'Choose the exercise in this file' });
@@ -296,7 +297,7 @@ function activate(context) {
             const python = ws.getConfiguration('codetwin').get('python', '') || 'python';
             const ok = await ui.showWarningMessage('Execute this exercise in a temporary folder?', { modal: true,
                 detail: path.basename(doc.uri.fsPath) + ' · ' + python + ' · Includes unsaved changes. Only run trusted code. It can access your computer.' }, 'Check exercise');
-            if (!ok || ok !== 'Check exercise' || doc.version !== version)
+            if (!ok || ok !== 'Check exercise' || doc.isClosed || doc.version !== version)
                 return;
             if (tracked(doc)) {
                 C.activity(session);
@@ -322,6 +323,19 @@ function activate(context) {
                 choice = await ui.showInformationMessage(next, 'Show trace');
             }
             if (choice === 'Show trace' && current()) {
+                const evidence = result.evidence;
+                if (evidence && Number.isInteger(evidence.line) && evidence.line >= 1 && evidence.line <= doc.lineCount &&
+                    [evidence.before, evidence.after, evidence.reason].every(value => typeof value === 'string')) {
+                    output.appendLine('Review line ' + evidence.line);
+                    output.appendLine('  Before  ' + evidence.before);
+                    output.appendLine('  After   ' + evidence.after);
+                    output.appendLine(evidence.reason);
+                    output.appendLine('');
+                    // Keep the student's cursor and focus where they left them.
+                    if (ui.activeTextEditor === editor) {
+                        editor.revealRange(doc.lineAt(evidence.line - 1).range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+                    }
+                }
                 output.appendLine('Variables before each line and at return');
                 for (const item of result.trace)
                     output.appendLine(item);
