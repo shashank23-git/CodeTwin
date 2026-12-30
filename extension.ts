@@ -222,21 +222,24 @@ export function activate(context: import('vscode').ExtensionContext) {
       ui.showInformationMessage('Previous version restored.')
     },
     async exercise(){
-      const dir=folder(),doc=ui.activeTextEditor?.document
+      const dir=folder(),editor=ui.activeTextEditor,doc=editor?.document
       if(!doc || doc.uri.scheme!=='file'||path.dirname(doc.uri.fsPath)!==dir||!C.safeName(path.basename(doc.uri.fsPath)))
         throw Error('Open a trusted root-level .py exercise in this folder first.')
       if(session?.state==='paused')throw Error('Resume the session before reviewing an exercise.')
       const source=doc.getText(),version=doc.version
       if(Buffer.byteLength(source)>128*1024)throw Error('Select a smaller exercise file.')
       const pick=await ui.showQuickPick([
+        {label:'Detect exercise',description:'Test a supported exercise or inspect an unfamiliar loop',id:'auto'},
+        {label:'Check patterns only',description:'Inspect search, windows, pointers and stacks without running student code',id:'patterns'},
         {label:'Second largest distinct value',description:'second_largest(nums) · return None with fewer than two distinct values',id:'second_largest'},
         {label:'Two Sum',description:'two_sum(nums, target) · return two distinct indices',id:'two_sum'}
       ],{placeHolder:'Choose the exercise in this file'})
       if(!pick)return
       const python=ws.getConfiguration('codetwin').get('python','')||'python'
-      const ok=await ui.showWarningMessage('Execute this exercise in a temporary folder?',{modal:true,
-        detail:path.basename(doc.uri.fsPath)+' · '+python+' · Includes unsaved changes. Only run trusted code. It can access your computer.'},'Check exercise')
-      if(!ok||ok!=='Check exercise'||doc.version!==version)return
+      const patterns=pick.id==='patterns'
+      const ok=await ui.showWarningMessage(patterns?'Check patterns without running your code?':'Execute this exercise in a temporary folder?',{modal:true,
+        detail:patterns?'The Python analyzer reads the current text, including unsaved edits. No tests or grading.':path.basename(doc.uri.fsPath)+' · '+python+' · Includes unsaved changes. Only run trusted code. It can access your computer.'},'Check exercise')
+      if(!ok||ok!=='Check exercise'||doc.isClosed||doc.version!==version)return
       if(tracked(doc)){C.activity(session);capture('Exercise check')}
       const result=await ui.withProgress({location:vscode.ProgressLocation.Notification,cancellable:true,title:'Checking exercise'},
         async(_,token)=>run({'student.py':source},python,token,pick.id))
@@ -254,7 +257,20 @@ export function activate(context: import('vscode').ExtensionContext) {
         choice=await ui.showInformationMessage(next,'Show trace')
       }
       if(choice==='Show trace'&&current()){
-        output.appendLine('Variables before each line and at return')
+        const evidence=result.evidence
+        if(evidence&&Number.isInteger(evidence.line)&&evidence.line>=1&&evidence.line<=doc.lineCount&&
+            [evidence.before,evidence.after,evidence.reason].every(value=>typeof value==='string')){
+          output.appendLine('Review line '+evidence.line)
+          output.appendLine('  Before  '+evidence.before)
+          output.appendLine('  After   '+evidence.after)
+          output.appendLine(evidence.reason)
+          output.appendLine('')
+          // Keep the student's cursor and focus where they left them.
+          if(ui.activeTextEditor===editor){
+            editor.revealRange(doc.lineAt(evidence.line-1).range,vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+          }
+        }
+        output.appendLine(result.category==='pattern_review'?'Static example (no execution)':'Variables before each line and at return')
         for(const item of result.trace)output.appendLine(item)
         output.show(true)
       }

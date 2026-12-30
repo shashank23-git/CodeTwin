@@ -17,6 +17,13 @@ class ExerciseCasesTest(unittest.TestCase):
                             [], [0], [5], [2, 2, 1, 0, 0], [7, 0, 0], [4, 3, 0],
                             [1, 0, 0], [3, -2, 4, 0, 0, 0, 0]],
             "contains_duplicate": [True, False, True, False, False, True, True, True, False, True, True, True],
+            "daily_temperatures": [
+                [2, 1, 0], [1, 1, 4, 2, 1, 1, 0, 0], [0],
+                [0, 0, 0, 0], [0, 0, 0], [1, 1, 1, 0],
+                [3, 2, 1, 0], [3, 1, 1, 0], [4, 1, 1, 1, 0],
+                [1, 0], [0, 1, 0, 1, 0], [2, 1, 3, 1, 1, 0],
+            ],
+            "length_of_longest_substring": [2, 0, 1, 1, 3, 3, 3, 5, 4, 3, 1, 5],
         }
         self.assertEqual(CASES.keys(), answers.keys())
         original = copy.deepcopy(CASES)
@@ -145,6 +152,33 @@ class ExerciseCasesTest(unittest.TestCase):
             ("contains_duplicate", ([9, 1, 9],), False, "duplicate_distance"),
         ):
             self.failure(name, args, got, args, category)
+
+    def test_daily_temperatures_requires_the_first_strictly_warmer_day(self):
+        name = "daily_temperatures"
+        for data, got, category in (
+            ([70, 70, 71], [1, 1, 0], "equal_temperature"),
+            ([70, 69], [1, 0], "no_warmer_day"),
+            ([30, 40, 50], [2, 1, 0], "skipped_warmer_day"),
+            ([60, 55, 65], [2, 2, 0], "warmer_distance"),
+            ([30], [], "result_length"),
+        ):
+            self.failure(name, (data,), got, (data,), category)
+        args = ([70, 70, 71],)
+        self.assertIn("Indices 0 and 1", assess(name, args, [1, 1, 0], args, None)[4])
+        for got in ([2, True, 0], [2.0, 1, 0], (2, 1, 0), [2, 1, False]):
+            self.failure(name, args, got, args, "return_type")
+
+    def test_longest_substring_respects_repeats_and_contiguity(self):
+        for text, got, category in (
+            ("abba", 3, "repeated_window"),
+            ("pwwkew", 4, "repeated_window"),
+            ("dvdf", 2, "missed_window"),
+            ("", 1, "empty_window"),
+            ("z", 0, "window_length"),
+            ("z", True, "return_type"),
+            ("abc", "abc", "return_type"),
+        ):
+            self.failure("length_of_longest_substring", (text,), got, (text,), category)
 
 
 if __name__ == "__main__":
