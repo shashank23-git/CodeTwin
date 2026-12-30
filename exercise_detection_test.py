@@ -81,6 +81,9 @@ class RunnerTests(unittest.TestCase):
 class PatternModeTests(unittest.TestCase):
     def test_static_modes_share_the_same_ungraded_feedback(self):
         samples = {
+            "recursion": ("def count(n):\n if n <= 1: return n\n return count(n) + count(n-1)"),
+            "dynamic_programming": ("def ways(n):\n a,b=0,1\n for step in range(n):\n"
+                                    "  a=b\n  b=a+b\n return b"),
             "pair_search": ("def match_costs(costs,budget):\n seen={}\n for i,c in enumerate(costs):\n"
                             "  seen[c]=i\n  if budget-c in seen: return seen[budget-c], i"),
             "two_pointers": ("def pair(data):\n i,j=0,len(data)-1\n while i<j:\n"
@@ -104,6 +107,28 @@ class PatternModeTests(unittest.TestCase):
                     self.assertIn(f'line {r["evidence"]["line"]}', r["message"])
                     self.assertTrue(r["trace"])
                     self.assertFalse({"passed", "detected", "actual", "expected"} & r.keys())
+
+    def test_recursive_and_table_warnings_clear_without_grading(self):
+        for source, wrong, fixed, pattern in (
+            ("class Solution:\n def climb(self,n):\n  if n<=1: return n\n  return self.climb(n+1)",
+             "n+1", "n-1", "recursion"),
+            ("def paths(m,n):\n dp=[[0]*n]*m\n for i in range(m):\n  for j in range(n):\n   dp[i][j]=i+j",
+             "[[0]*n]*m", "[[0]*n for _ in range(m)]", "dynamic_programming"),
+            ("def steps(n):\n a,b=1,1\n for i in range(n):\n  a=b\n  b=a+b\n return b",
+             "a=b\n  b=a+b", "a,b=b,a+b", "dynamic_programming"),
+        ):
+            with self.subTest(source=source):
+                text = "raise AssertionError()\n" + source
+                self.assertEqual(review(text, "auto")["pattern"], pattern)
+                r = review(text.replace(wrong, fixed), "patterns")
+                self.assertEqual(r["category"], "no_finding")
+                self.assertFalse({"passed", "hint", "evidence", "trace"} & r.keys())
+
+    def test_no_arbitrary_choice_between_two_pattern_candidates(self):
+        source = "def f(n):\n if n<=1: return n\n return f(n)"
+        for other in ("def g(n):\n if n<=1: return n\n return g(n)",
+                      "def g(data):\n for x in data: pass"):
+            self.assertEqual(review(source + "\n" + other, "patterns")["category"], "no_finding")
 
     def test_pair_search_modes_preserve_execution_boundary(self):
         source = ("class Solution:\n def twoSum(self,nums,target):\n"

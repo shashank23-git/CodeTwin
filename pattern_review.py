@@ -1,43 +1,56 @@
 """Local AST checks shared by auto detection and the no-execution option."""
 import ast
 
+from dp_rolling import check_rolling
+from dp_rows import check_rows, check_seed
 from pair_lookup import check_pair_lookup
 from pair_loops import check_pair_loops
 from pointer_progress import check_pointers
+from recursion_progress import check_recursion
 from search_progress import check_search
 from stack_progress import check_stack
 from window_progress import check_window
 
 
-CHECKS = (check_search, check_window, check_pointers, check_stack, check_pair_lookup, check_pair_loops)
+LOOP_CHECKS = (check_search, check_window, check_pointers, check_stack, check_pair_lookup,
+               check_pair_loops, check_rows, check_rolling)
 LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
-          "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search"}
+          "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search",
+          "recursion": "Recursion", "dynamic_programming": "Dynamic programming"}
 
 
 def review_patterns(tree):
-    """Keep feedback tied to one loop in one function or Solution method."""
+    """Keep the evidence tied to one unambiguous function or method."""
     candidates = []
     for node in tree.body:
         method = isinstance(node, ast.ClassDef) and node.name == "Solution"
         for fn in (node.body if method else [node]):
             if not isinstance(fn, ast.FunctionDef):
                 continue
-            for stmt in fn.body:
-                if isinstance(stmt, (ast.While, ast.For)):
-                    candidates.append((fn, stmt, method))
-                    if len(candidates) > 1:
-                        return
+            loops = [s for s in fn.body if isinstance(s, (ast.While, ast.For))]
+            if len(loops) > 1:
+                return
+            if finding := check_seed(fn) or check_recursion(fn, method):
+                candidates.append((fn, method, None, finding))
+            elif loops:
+                candidates.append((fn, method, loops[0], None))
+            if len(candidates) > 1:
+                return
     if not candidates:
         return
-    fn, loop, method = candidates[0]
-    for check in CHECKS:
-        finding = check(fn, loop)
-        if finding:
-            symbol = ("Solution." if method else "") + fn.name[:64]
-            line = finding["evidence"]["line"]
-            label = LABELS[finding["pattern"]]
-            issue = finding["issue"]
-            return dict(**finding, category="pattern_review", symbol=symbol,
-                        hint=finding["hints"][0],
-                        message=f"{label} in {symbol} {issue} at line {line}. "
-                                "Static check only. No student code ran.")
+    fn, method, loop, finding = candidates[0]
+    if loop:
+        for check in LOOP_CHECKS:
+            finding = check(fn, loop)
+            if finding:
+                break
+    if not finding:
+        return
+    symbol = ("Solution." if method else "") + fn.name[:64]
+    line = finding["evidence"]["line"]
+    label = LABELS[finding["pattern"]]
+    issue = finding["issue"]
+    return dict(**finding, category="pattern_review", symbol=symbol,
+                hint=finding["hints"][0],
+                message=f"{label} in {symbol} {issue} at line {line}. "
+                        "Static check only. No student code ran.")

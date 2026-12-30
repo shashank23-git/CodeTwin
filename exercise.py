@@ -321,7 +321,7 @@ def review(text, name, *, on_timeout=None):
         if finding:
             return {**info, **finding}
         return dict(**info, category="no_finding",
-                    message="No supported pattern issue found. Only simple loops are checked. "
+                    message="No supported pattern issue found in the loops, tables or direct recursion. "
                             "No student code ran and correctness is unverified.")
     if name == "auto":
         match = recognize(tree)
