@@ -21,6 +21,7 @@ FILES = (
     "example.js", "fixture.json", "exercise.py", "exercise_cases.py", "deviation.py", "search_progress.py",
     "pattern_review.py", "window_progress.py", "pointer_progress.py", "stack_progress.py",
     "pair_lookup.py", "pair_loops.py",
+    "recursion_progress.py", "dp_rows.py", "dp_rolling.py",
     "demo/checkout.py",
     "demo/pricing.py", "demo/test_checkout.py", "exercises/student.py",
     "js-demo/pricing.js", "js-demo/pricing.test.js",

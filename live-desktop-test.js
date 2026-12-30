@@ -189,6 +189,21 @@ async function test() {
     const distinct = await result('ungraded',++point)
     assert.deepEqual(distinct.live.trace,[])
     assert.equal(distinct.live.evidence,undefined)
+    const recursive = sentinel+'def paths(n):\n if n<=1: return n\n return paths(n)+paths(n-1)\n'
+    save('student.py',recursive)
+    const repeat = await result('advisory',++point)
+    assert.equal(repeat.live.pattern,'recursion')
+    assert.equal(repeat.live.evidence.line,5)
+    const shared = sentinel+'def grid(m,n):\n ways=[[0]*n]*m\n ways[0][0]=1\n return ways\n'
+    save('student.py',shared)
+    const rows = await result('advisory',++point)
+    assert.equal(rows.live.pattern,'dynamic_programming')
+    assert.equal(rows.live.evidence.after,'ways[0][0] = 1, ways[1][0] = 1')
+    assert.equal(rows.live.streak,0)
+    save('student.py',shared.replace('[[0]*n]*m','[[0]*n for _ in range(m)]'))
+    const independent = await result('ungraded',++point)
+    assert.equal(independent.live.evidence,undefined)
+    assert.deepEqual(independent.live.hints,[])
     assert.deepEqual(executions(),[],'Patterns only must never execute recognized submissions')
     assert.deepEqual((await send('stop')).runs,[])
 

@@ -130,6 +130,18 @@ async function exerciseHints(){
   assert.ok(logs.includes('  After   seen = {3: 0}'))
   assert.ok(logs.some(line=>line.includes('prices = [3, 3]')))
   assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='raise AssertionError()\nclass Solution:\n def climb(self,n):\n  if n<=1: return n\n  return self.climb(n)'
+  doc.version++
+  await review('Next hint')
+  assert.match(logs[0],/Recursion in Solution.climb may repeat the same input at line 5/)
+  assert.deepEqual(logs.slice(4,6),['  Before  n = 2','  After   n = 2'])
+  assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='def ways(n):\n a,b=1,1\n for i in range(n):\n  a=b\n  b=a+b\n return b'
+  doc.version++
+  await review('Show trace')
+  assert.match(logs[0],/Dynamic programming in ways may overwrite a previous term at line 4/)
+  assert.ok(logs.includes('  After   a = 2, b = 2'))
+  assert.deepEqual(revealed.pop(),[3,editor.TextEditorRevealType.InCenterIfOutsideViewport])
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }
