@@ -42,7 +42,9 @@ def _uses_pivot(test, pivot, low, high):
     return pivot in names and low not in names and high not in names and len(names) > 1
 
 
-def _stall(loop):
+def check_search(fn, loop):
+    if not isinstance(loop, ast.While):
+        return
     match loop.test:
         case ast.Compare(left=ast.Name(id=low), ops=[op], comparators=[ast.Name(id=high)]):
             if isinstance(op, (ast.Gt, ast.GtE)):
@@ -102,25 +104,5 @@ def _example(loop, branch, taken, line, bound, pivot, state, value):
              f"Line {loop.body[0].lineno}: {pivot} = {value}.",
              f"If the condition on line {branch.lineno} is {taken}:",
              f"Line {line}: {bound} stays at {value}."]
-    return dict(category="pattern_review", pattern="binary_search",
-                hint=hints[0], hints=hints, evidence=evidence, trace=trace)
-
-
-def review_progress(tree):
-    """Only offer a hint when there is a single unambiguous search loop."""
-    loops = [node for node in ast.walk(tree) if isinstance(node, ast.While)]
-    if len(loops) != 1:
-        return
-    loop = loops[0]
-    for node in tree.body:
-        method = isinstance(node, ast.ClassDef) and node.name == "Solution"
-        for fn in (node.body if method else [node]):
-            if not isinstance(fn, ast.FunctionDef) or loop not in fn.body:
-                continue
-            finding = _stall(loop)
-            if finding:
-                symbol = ("Solution." if method else "") + fn.name[:64]
-                line = finding["evidence"]["line"]
-                return dict(**finding, symbol=symbol,
-                            message=f"Binary search in {symbol} may stall at line {line}. "
-                                    "Static check only. No student code ran.")
+    return dict(pattern="binary_search", issue="may stall",
+                hints=hints, evidence=evidence, trace=trace)
