@@ -5,21 +5,24 @@ from dfs_progress import check_dfs
 from graph_progress import check_frontier
 from dp_rolling import check_rolling
 from dp_rows import check_rows, check_seed
+from list_progress import check_list_scan
+from list_reversal import check_reversal
 from pair_lookup import check_pair_lookup
 from pair_loops import check_pair_loops
 from pointer_progress import check_pointers
 from recursion_progress import check_recursion
 from search_progress import check_search
 from stack_progress import check_stack
+from tree_progress import check_tree
 from window_progress import check_window
 
 
 LOOP_CHECKS = (check_search, check_window, check_pointers, check_stack, check_pair_lookup,
-               check_pair_loops, check_rows, check_rolling, check_frontier)
+               check_pair_loops, check_rows, check_rolling, check_frontier, check_reversal, check_list_scan)
 LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
           "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search",
           "recursion": "Recursion", "dynamic_programming": "Dynamic programming",
-          "bfs": "BFS", "dfs": "DFS"}
+          "bfs": "BFS", "dfs": "DFS", "linked_list": "Linked list", "binary_tree": "Binary tree"}
 
 
 def review_patterns(tree):
@@ -33,7 +36,8 @@ def review_patterns(tree):
             loops = [s for s in fn.body if isinstance(s, (ast.While, ast.For))]
             if len(loops) > 1:
                 return
-            if finding := check_seed(fn) or check_recursion(fn, method) or check_dfs(fn, method):
+            if finding := (check_seed(fn) or check_recursion(fn, method)
+                           or check_dfs(fn, method) or check_tree(fn, method)):
                 candidates.append((fn, method, None, finding))
             elif loops:
                 candidates.append((fn, method, loops[0], None))

@@ -211,7 +211,13 @@ def recognize(tree):
                 or (params and params[0].arg == "head" and annotation is None
                     and fn.name in ("isPalindrome", "is_palindrome")
                     and not re.fullmatch(r"(?:125\.\s*)?valid palindrome", title))):
-            return dict(category="unknown", message="This exercise checks strings. Palindrome Linked List takes a linked list and is not supported.")
+            # Never run the string cases against a list. A recognized pointer
+            # mistake in this same function can still be explained statically.
+            finding = review_patterns(tree)
+            symbol = ("Solution." if method else "") + fn.name
+            if finding and finding["pattern"] == "linked_list" and finding["symbol"] == symbol:
+                return finding
+            return dict(category="unknown", message="Palindrome Linked List is not graded. No supported pointer issue found.")
     symbol = ("Solution." if method else "") + fn.name
     if method and sum(isinstance(n, ast.ClassDef) and n.name == "Solution" for n in tree.body) != 1:
         return dict(category="ambiguous", message="Keep one Solution class in this file.")

@@ -151,6 +151,18 @@ async function exerciseHints(){
   assert.match(logs[0],/BFS in walk may put the current node back at line 10/)
   assert.ok(logs.includes('  After   q = [0]'))
   assert.deepEqual(revealed.pop(),[9,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='raise AssertionError()\ndef flip(head):\n prev,curr=None,head\n while curr:\n'+
+    '  curr.next=prev\n  prev=curr\n  curr=curr.next\n return prev'
+  doc.version++
+  await review('Next hint')
+  assert.match(logs[0],/Linked list in flip may skip the rest of the list at line 7/)
+  assert.ok(logs.includes('  After   curr = None'))
+  assert.deepEqual(revealed.pop(),[6,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='def depth(node):\n if node is None: return 0\n return 1+max(depth(node.left),\n  depth(node.left))'
+  doc.version++
+  await review('Show trace')
+  assert.match(logs[0],/Binary tree in depth may visit the left child twice at line 4/)
+  assert.deepEqual(revealed.pop(),[3,editor.TextEditorRevealType.InCenterIfOutsideViewport])
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }
