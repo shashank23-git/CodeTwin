@@ -229,14 +229,16 @@ export function activate(context: import('vscode').ExtensionContext) {
       const source=doc.getText(),version=doc.version
       if(Buffer.byteLength(source)>128*1024)throw Error('Select a smaller exercise file.')
       const pick=await ui.showQuickPick([
-        {label:'Detect exercise',description:'Test a supported exercise or check an unfamiliar binary search for stalls',id:'auto'},
+        {label:'Detect exercise',description:'Test a supported exercise or inspect an unfamiliar loop',id:'auto'},
+        {label:'Check patterns only',description:'Inspect search, windows, pointers and stacks without running student code',id:'patterns'},
         {label:'Second largest distinct value',description:'second_largest(nums) · return None with fewer than two distinct values',id:'second_largest'},
         {label:'Two Sum',description:'two_sum(nums, target) · return two distinct indices',id:'two_sum'}
       ],{placeHolder:'Choose the exercise in this file'})
       if(!pick)return
       const python=ws.getConfiguration('codetwin').get('python','')||'python'
-      const ok=await ui.showWarningMessage('Execute this exercise in a temporary folder?',{modal:true,
-        detail:path.basename(doc.uri.fsPath)+' · '+python+' · Includes unsaved changes. Only run trusted code. It can access your computer.'},'Check exercise')
+      const patterns=pick.id==='patterns'
+      const ok=await ui.showWarningMessage(patterns?'Check patterns without running your code?':'Execute this exercise in a temporary folder?',{modal:true,
+        detail:patterns?'The Python analyzer reads the current text, including unsaved edits. No tests or grading.':path.basename(doc.uri.fsPath)+' · '+python+' · Includes unsaved changes. Only run trusted code. It can access your computer.'},'Check exercise')
       if(!ok||ok!=='Check exercise'||doc.isClosed||doc.version!==version)return
       if(tracked(doc)){C.activity(session);capture('Exercise check')}
       const result=await ui.withProgress({location:vscode.ProgressLocation.Notification,cancellable:true,title:'Checking exercise'},

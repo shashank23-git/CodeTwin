@@ -32,7 +32,7 @@ def insert_trace(output, result):
         output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
         title = 'Values unchanged' if evidence['before'] == evidence['after'] else 'State change'
         if result.get('category') == 'pattern_review':
-            title = 'Possible stall (static example)'
+            title = 'Static example'
         output.insert('end', f"Line {evidence['line']}   /   {title}\n", 'trace_title')
         output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
         output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
@@ -759,6 +759,10 @@ class Desktop:
                        'account permissions and can access files outside the project.\n\n'
                        'Pausing or stopping turns off live review. Resume requires separate '
                        'approval to turn it back on.')
+            if options.get('task')=='patterns':
+                warning = (options['name']+' / Check patterns only\n'+self.current['root']+
+                           '\n\nCodeTwin will inspect this file now and on future saves without '
+                           'running your code or grading it. Pausing or stopping turns off live review.')
             if mode=='tests' and history.get():
                 options['historyHints'] = True
                 warning += ('\n\nShow earlier fixes is on. CodeTwin will compare failures with saved '
@@ -834,11 +838,15 @@ class Desktop:
         files = ttk.Combobox(w, values=self.current['files'], state='readonly', width=42)
         files.pack(fill='x', pady=6)
         files.current(0)
-        auto = button(w, 'Auto-detect exercise',
+        actions = box(w, WHITE)
+        actions.pack(fill='x', pady=4)
+        auto = button(actions, 'Auto-detect exercise',
                       lambda:check(files.get(), 'auto'), TEAL, WHITE)
-        auto.pack(fill='x', pady=4)
+        auto.pack(side='left', expand=True, fill='x')
+        button(actions, 'Check patterns only', lambda:check(files.get(), 'patterns')).pack(
+            side='left', expand=True, fill='x', padx=(5, 0))
         auto.focus_set()
-        label(w, 'Use one function or Solution method in snake_case or camelCase.', 10, MUTED).pack(
+        label(w, 'Patterns only   /   Search, windows, pointers and stacks. No execution.', 10, MUTED).pack(
             fill='x', pady=(6, 4))
         guide = box(w, WHITE)
         guide.pack(fill='x', pady=(0, 6))
@@ -951,6 +959,9 @@ class Desktop:
                         'and run each *Test.java main method with assertions enabled. '
                         'Run only trusted code. Java runs with your account permissions '
                         'and can access files outside those folders.')
+        elif op=='exercise' and extra.get('task')=='patterns':
+            message = ('Check patterns in '+extra['name']+' at the latest checkpoint? '
+                       'CodeTwin will inspect the source without running or grading it.')
         elif op not in ('undo','impact','repair'):
             message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
         if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):

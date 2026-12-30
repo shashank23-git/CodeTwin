@@ -78,6 +78,43 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(r["category"], "load_error")
 
 
+class PatternModeTests(unittest.TestCase):
+    def test_static_modes_share_the_same_ungraded_feedback(self):
+        samples = {
+            "two_pointers": ("def pair(data):\n i,j=0,len(data)-1\n while i<j:\n"
+                             "  if data[i]<data[j]: i-=1\n  else: j-=1"),
+            "stack": ("def warmer(data):\n pending=[]\n for x in data:\n"
+                      "  while pending[-1]<x and pending: pending.pop()\n  pending.append(x)"),
+            "sliding_window": ("def span(data):\n left=0\n seen=set()\n for x in data:\n"
+                               "  while x in seen:\n   seen.remove(x)\n   left+=1\n  seen.add(x)"),
+            "binary_search": ("def bound(i,j):\n while i<j:\n  m=(i+j)//2\n"
+                              "  if feasible(m): j=m\n  else: i=m"),
+        }
+        for pattern, source in samples.items():
+            for mode in ("auto", "patterns"):
+                with self.subTest(pattern=pattern, mode=mode):
+                    r = review("raise AssertionError()\n" + source, mode)
+                    self.assertEqual(r["category"], "pattern_review")
+                    self.assertEqual(r["pattern"], pattern)
+                    self.assertEqual(r["hint"], r["hints"][0])
+                    self.assertEqual(len(set(r["hints"])), 2)
+                    self.assertTrue(all(q.endswith("?") for q in r["hints"]))
+                    self.assertIn(f'line {r["evidence"]["line"]}', r["message"])
+                    self.assertTrue(r["trace"])
+                    self.assertFalse({"passed", "detected", "actual", "expected"} & r.keys())
+
+    def test_named_exercise_does_not_run_even_after_edit(self):
+        unsafe = ("raise AssertionError()\nclass Solution:\n def dailyTemperatures(self, data):\n"
+                  "  st=[]\n  for x in data:\n   while st[-1]<x and st: st.pop()\n   st.append(x)")
+        self.assertEqual(review(unsafe, "patterns")["symbol"], "Solution.dailyTemperatures")
+        for source in (unsafe.replace("st[-1]<x and st", "st and st[-1]<x"),
+                       unsafe + "\n  for x in data: pass", "raise AssertionError()\ndef twoSum(a,t): pass"):
+            r = review(source, "patterns")
+            self.assertEqual(r["category"], "no_finding")
+            self.assertFalse({"passed", "hint", "evidence", "trace"} & r.keys())
+        self.assertEqual(review("def twoSum(", "patterns")["category"], "syntax")
+
+
 class SearchProgressTests(unittest.TestCase):
     def test_unfamiliar_solution_never_runs_or_gets_a_grade(self):
         result = review("""raise AssertionError("must not run")
