@@ -14,6 +14,8 @@ from pathlib import Path
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
+from deviation import observe_case
+from pattern_review import review_patterns
 
 CASE_SECONDS = 3
 
@@ -131,9 +133,12 @@ NAMES = {
     "max_subarray": ("maxSubarray", "maxSubArray", "max_sub_array", "maximum_subarray"),
     "move_zeroes": ("moveZeroes", "moveZeros", "move_zeros"),
     "contains_duplicate": ("containsDuplicate",),
+    "daily_temperatures": ("dailyTemperatures",),
+    "length_of_longest_substring": ("lengthOfLongestSubstring",),
 }
 ALIASES = {alias: task for task, names in NAMES.items() for alias in (task, *names)}
 TITLES = {task.replace("_", " "): task for task in NAMES}
+TITLES["longest substring without repeating characters"] = "length_of_longest_substring"
 TITLES.update({"valid palindrome": "is_palindrome", "maximum subarray": "max_subarray",
                "second largest distinct value": "second_largest"})
 ORIGINAL = {
@@ -144,6 +149,12 @@ ORIGINAL = {
                        ([8,2,5,8],), ([0,0,7],), ([-5],), ([9,3,1,6],), ([2,7],), ([9,1],)],
 }
 EXERCISES = {**ORIGINAL, **CASES}
+
+
+def input_name(task):
+    if task == "daily_temperatures":
+        return "temperatures"
+    return "s" if type(EXERCISES[task][0][0]) is str else "nums"
 
 
 def candidates(tree):
@@ -163,6 +174,9 @@ def candidates(tree):
 def recognize(tree):
     matches = list(candidates(tree))
     if not matches:
+        finding = review_patterns(tree)
+        if finding:
+            return finding
         return dict(category="unknown", message="No match. Use a name like two_sum or binarySearch. For solve, search or isValid, start its docstring with the problem title.")
     if len(matches) != 1:
         found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])
@@ -214,7 +228,7 @@ def recognize(tree):
     count = len(EXERCISES[task][0])
     if (isinstance(fn, ast.AsyncFunctionDef) or fn.decorator_list or args.vararg or
             args.kwarg or args.kwonlyargs or len(args.posonlyargs + args.args) != count + int(method)):
-        expected = "s" if task in ("valid_parentheses", "is_palindrome") else "nums"
+        expected = input_name(task)
         if count == 2:
             expected += ", target"
         if method:
@@ -294,31 +308,6 @@ def snapshot(frame):
     return display(small, 200)
 
 
-def step_clue(task, args, previous, current, line):
-    # A Python line event precedes its statement. Compare two observations
-    # and point at the line between them, only on a failed submission.
-    if task == "second_largest":
-        largest, second = current.get("largest"), current.get("second")
-        if (type(largest) is int and type(second) is int and largest == second
-                and previous.get("second") != second and largest in args[0]):
-            return ("returned_maximum",
-                    f"After line {line}, largest and second both hold {second}. Which earlier value lost its rank?")
-    if task == "binary_search":
-        nums, target = args
-        for lo, hi in (("lo", "hi"), ("left", "right"), ("low", "high")):
-            if not all(k in previous and k in current for k in (lo, hi)):
-                continue
-            # Treat the upper bound as inclusive to avoid claiming a lost
-            # target just because the implementation uses a half-open range.
-            places = [i for i, n in enumerate(nums) if n == target]
-            if (any(previous[lo] <= i <= previous[hi] for i in places)
-                    and not any(current[lo] <= i <= current[hi] for i in places)):
-                return ("search_window",
-                        f"After line {line}, {lo} is {current[lo]} and {hi} is {current[hi]}. "
-                        f"Can that range still contain {target}?")
-    return None
-
-
 def review(text, name, *, on_timeout=None):
     try:
         tree = ast.parse(text)
@@ -326,6 +315,14 @@ def review(text, name, *, on_timeout=None):
         return dict(task=name, category="syntax",
                     message=f"Complete the syntax on line {e.lineno} before checking.")
     info = {"task": name}
+    # This option never falls through to grading, even for a familiar name.
+    if name == "patterns":
+        finding = review_patterns(tree)
+        if finding:
+            return {**info, **finding}
+        return dict(**info, category="no_finding",
+                    message="No supported pattern issue found. Only simple loops are checked. "
+                            "No student code ran and correctness is unverified.")
     if name == "auto":
         match = recognize(tree)
         if isinstance(match, dict):
@@ -357,18 +354,14 @@ def review(text, name, *, on_timeout=None):
     for args in cases:
         trace = []
         omitted = 0
-        clue = prior_line = root_frame = None
-        previous = {}
+        root_frame = None
+        observation = observe_case(name, definition, args)
         def observe(frame, event, arg):
-            nonlocal previous, prior_line, clue, root_frame, omitted
+            nonlocal root_frame, omitted
             if event == "call" and frame.f_code is target.__code__ and root_frame is None:
                 root_frame = frame
             if frame is root_frame and event in ("line", "return"):
-                current = {k:v for k,v in frame.f_locals.items()
-                           if type(v) is int and v.bit_length() <= 64}
-                if prior_line is not None:
-                    clue = step_clue(name, args, previous, current, prior_line) or clue
-                previous, prior_line = current, frame.f_lineno
+                observation.observe(frame, event)
             if frame.f_code is target.__code__ and event in ("line", "return"):
                 # Keep the setup and the failing iteration, even for long loops.
                 row = f"{event} {frame.f_lineno}   {snapshot(frame)}"
@@ -384,7 +377,7 @@ def review(text, name, *, on_timeout=None):
             return observe
         got = error = None
         after = tuple(list(a) if type(a) is list else a for a in args)
-        inputs = ("s=" if type(args[0]) is str else "nums=") + repr(args[0])
+        inputs = input_name(name) + "=" + repr(args[0])
         if len(args) == 2:
             inputs += f", target={args[1]}"
         call = (info.get("symbol") or name) + "(" + ", ".join(map(repr, args)) + ")"
@@ -397,7 +390,11 @@ def review(text, name, *, on_timeout=None):
             second = ("Compare the last two iterations. Does the search interval shrink every time?"
                       if name == "binary_search" else
                       "Which values repeat in the trace instead of moving toward the stopping condition?")
-            on_timeout(dict(**info, approach=approach, input=inputs, expected="a result",
+            stall = observation.stall
+            if stall:
+                second = f"At line {stall['line']}, the bounds repeat. Does the interval shrink on each iteration?"
+            on_timeout(dict(**info, **({"evidence": stall} if stall else {}),
+                            approach=approach, input=inputs, expected="a result",
                             actual="no result", category="timeout", passed=False,
                             message=f"{approach} \u00b7 {call} did not finish within {CASE_SECONDS} seconds.",
                             hint=first, hints=[first, second], trace=steps))
@@ -445,9 +442,10 @@ def review(text, name, *, on_timeout=None):
                 else:
                     first = "Which line stops the entire program?"
                     second = "How can the function send its result back to the caller and let the next case run?"
-            if clue and (category == clue[0] or (clue[0] == "search_window" and
-                         category in ("search_interval", "search_boundary", "zero_target"))):
-                second = clue[1]
+            question = observation.explain(category, got)
+            if question:
+                second = question
+                info["evidence"] = observation.clue
             found = error or display(got)
             if name == "move_zeroes":
                 found = display(after[0], 140) + ", returned " + found

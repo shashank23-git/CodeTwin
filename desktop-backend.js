@@ -15,6 +15,7 @@ const { History } = require('./history')
 const { prepare } = require('./apply')
 const { run } = require('./worker')
 const engine = require('./engine')
+const exerciseTasks = ['auto','patterns','two_sum','second_largest']
 const {capabilities,recoveryFor} = require('./recovery-support')
 const {runners,projectSettings,verifyProject} = require('./npm-project')
 const core = require('./core')
@@ -195,7 +196,7 @@ async function handle(q){
     const {kind,execute}=recoveryFor(last.files,python,root,s)
     if(q.mode==='exercise'){
       need(kind==='python'&&typeof q.name==='string'&&core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked Python exercise file.')
-      need(['auto','two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
+      need(exerciseTasks.includes(q.task),'Unsupported exercise.')
       live.start(recorder,{mode:q.mode,name:q.name,task:q.task},
         (files,t)=>run({'student.py':files[q.name]},python,t,q.task))
     }else{
@@ -288,7 +289,7 @@ async function handle(q){
     }
     if(q.op==='exercise'){
       need(core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked exercise file.')
-      need(['auto','two_sum','second_largest'].includes(q.task),'Unsupported exercise.')
+      need(exerciseTasks.includes(q.task),'Unsupported exercise.')
       const r=await run({'student.py':last.files[q.name]},python,active,q.task)
       fresh(last)
       live.accept(last,r,true,q)

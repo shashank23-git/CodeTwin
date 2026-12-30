@@ -28,6 +28,22 @@ const attempt={result:wrong,view:exerciseFeedback(wrong)}
 assert.equal(exerciseFeedback(wrong,attempt).streak,2)
 assert.equal(exerciseFeedback({...wrong,input:'[1,5]'},attempt).streak,1)
 assert.deepEqual(exerciseFeedback({passed:true},attempt).trace,[])
+const evidence={line:7,before:'second = 20',after:'second = 30',reason:'Both ranks now hold 30.'}
+const ranked={...wrong,category:'returned_maximum',input:'[10,20,30]',evidence}
+const priorRank={result:ranked,view:exerciseFeedback(ranked)}
+assert.deepEqual(priorRank.view.evidence,evidence)
+const advisory={category:'pattern_review',hints:['shrink?','move?'],trace:['assume two bounds'],
+  evidence:{line:6,before:'a = 1',after:'a = 1',reason:'possible stall'}}
+const notice=exerciseFeedback(advisory,priorRank)
+assert.equal(notice.status,'advisory')
+assert.equal(notice.streak,0)
+assert.deepEqual(notice.failed,[])
+assert.deepEqual(notice.hints,advisory.hints)
+assert.deepEqual(notice.trace,advisory.trace)
+assert.deepEqual(notice.evidence,advisory.evidence)
+assert.equal(exerciseFeedback({category:'unknown'},{result:advisory,view:notice}).evidence,undefined)
+for (const next of [wrong,{passed:true},{category:'syntax'}])
+  assert.equal(exerciseFeedback(next,priorRank).evidence,undefined)
 
 async function checkContext() {
   const events=[{...before,segment:0},{...after,segment:0}]

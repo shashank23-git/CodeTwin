@@ -11,7 +11,7 @@ let save,view,provider,approve=true
 class Item{constructor(label){this.label=label}fire(){}}
 const editor={
   TreeItem:Item,ThemeIcon:Item,EventEmitter:Item,Uri:{parse:u=>u},
-  StatusBarAlignment:{Left:0},ProgressLocation:{Notification:1},
+  StatusBarAlignment:{Left:0},ProgressLocation:{Notification:1},TextEditorRevealType:{InCenterIfOutsideViewport:2},
   commands:{
     registerCommand:(k,f)=>{commands[k]=f},
     executeCommand:async(k,...args)=>{if(k==='vscode.diff')diffs.push(args.slice(0,2).map(u=>provider.provideTextDocumentContent(u)))}
@@ -39,14 +39,16 @@ const init=()=>activate({subscriptions,storageUri:{fsPath:storage},extension:{pa
 const cmd=async k=>{await commands['codetwin.'+k]();assert.deepEqual(errors,[])}
 const dispose=()=>{for(const s of subscriptions.splice(0))s?.dispose?.()}
 async function exerciseHints(){
-  const doc={uri,getText:()=>'def two_sum(nums, target):\n    return [0, 0]\n',version:1,isClosed:false}
+  let source='def two_sum(nums, target):\n    return [0, 0]\n'
+  const doc={uri,getText:()=>source,version:1,isClosed:false,
+    get lineCount(){return source.split('\n').length},lineAt:line=>({range:{line}})}
   editor.window.activeTextEditor={document:doc}
-  async function review(choice,change=false){
+  async function review(choice,onHint){
     logs.length=0
     const prompts=[]
     editor.window.showInformationMessage=async(text,...actions)=>{
       prompts.push({text,actions})
-      if(prompts.length===2&&change)doc.version++
+      if(prompts.length===2)onHint?.()
       return prompts.length===2?choice:actions[0]
     }
     await cmd('exercise')
@@ -65,8 +67,61 @@ async function exerciseHints(){
   assert.ok(logs.some(l=>l.startsWith('return 2 ')))
   assert.equal((await review(undefined)).length,2)
   assert.equal(logs.length,2,'dismissing the hint must stop coaching')
-  assert.equal((await review('Next hint',true)).length,2)
+  assert.equal((await review('Next hint',()=>doc.version++)).length,2)
   assert.equal(logs.length,2,'editing invalidates the remaining hint and trace')
+
+  source=fs.readFileSync(path.join(__dirname,'exercises','student.py'),'utf8')
+  doc.version++
+  const revealed=[]
+  editor.window.showQuickPick=async items=>items.find(item=>item.id==='second_largest')
+  editor.window.activeTextEditor.revealRange=(range,mode)=>revealed.push([range.line,mode])
+  await review(undefined)
+  assert.equal(logs.length,2,'evidence is opt-in')
+  await review('Show trace',()=>doc.version++)
+  assert.equal(logs.length,2,'stale evidence is not shown')
+  assert.deepEqual(revealed,[])
+  await review('Show trace')
+  assert.deepEqual(logs.slice(2,5),[
+    'Review line 7',
+    '  Before  largest = 30, second = 20',
+    '  After   largest = 30, second = 30'
+  ])
+  assert.ok(logs[5].trim(),'the trace explains the observed change')
+  assert.ok(logs.findIndex(line=>line.startsWith('line '))>5)
+  assert.deepEqual(revealed,[[6,editor.TextEditorRevealType.InCenterIfOutsideViewport]])
+
+  source='class Solution:\n def binarySearch(self,a,t):\n  start,end=0,len(a)-1\n'+
+    '  while start<=end:\n   m=(start+end)//2\n   if a[m]==t: return m\n'+
+    '   if a[m]<t: end=m-1\n   else: start=m+1\n  return -1'
+  doc.version++
+  editor.window.showQuickPick=async items=>items.find(item=>item.label==='Detect exercise')
+  await review('Next hint')
+  assert.match(logs[0],/Solution\.binarySearch/)
+  assert.deepEqual(logs.slice(3,6),[
+    'Review line 7',
+    '  Before  start = 0, end = 4',
+    '  After   start = 0, end = 1'
+  ])
+  assert.equal(revealed.length,2)
+  source='raise AssertionError()\ndef minimumCapacity(low,high):\n while low<high:\n'+
+    '  pivot=(low+high)//2\n  if enough(pivot): high=pivot\n  else: low=pivot'
+  doc.version++
+  await review(undefined)
+  assert.equal(logs.length,2,'static evidence is opt-in')
+  await review('Show trace')
+  assert.match(logs[0],/minimumCapacity may stall at line 6/)
+  assert.ok(logs.includes('Static example (no execution)'))
+  assert.ok(!logs.includes('Variables before each line and at return'))
+  assert.deepEqual(revealed.pop(),[5,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  editor.window.showQuickPick=async items=>items.find(item=>item.label==='Check patterns only')
+  source='raise AssertionError()\ndef dailyTemperatures(values):\n pending=[]\n for v in values:\n'+
+    '  while pending[-1]<v and pending: pending.pop()\n  pending.append(v)'
+  doc.version++
+  await review('Next hint')
+  assert.match(logs[0],/Stack in dailyTemperatures may read an empty stack at line 5/)
+  assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
+  assert.equal(revealed.length,2,'do not scroll a background editor')
 }
 async function exercise(){
   init()
