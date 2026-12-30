@@ -30,10 +30,14 @@ def insert_trace(output, result):
         output.tag_configure('trace_title', foreground=TEAL, font=(FONT, 11, 'bold'), spacing3=5)
         output.tag_configure('trace_value', background='#eff4fd', foreground=INK, spacing1=3, spacing3=3)
         output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
-        output.insert('end', f"Line {evidence['line']}   /   State change\n", 'trace_title')
+        title = 'Values unchanged' if evidence['before'] == evidence['after'] else 'State change'
+        if result.get('category') == 'pattern_review':
+            title = 'Static example'
+        output.insert('end', f"Line {evidence['line']}   /   {title}\n", 'trace_title')
         output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
         output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
-        output.insert('end', 'Variable trace\n', 'trace_title')
+        heading = 'Illustrative path' if result.get('category') == 'pattern_review' else 'Variable trace'
+        output.insert('end', heading+'\n', 'trace_title')
     output.insert('end', '\n'.join(result['trace']))
 
 
@@ -755,6 +759,10 @@ class Desktop:
                        'account permissions and can access files outside the project.\n\n'
                        'Pausing or stopping turns off live review. Resume requires separate '
                        'approval to turn it back on.')
+            if options.get('task')=='patterns':
+                warning = (options['name']+' / Check patterns only\n'+self.current['root']+
+                           '\n\nCodeTwin will inspect this file now and on future saves without '
+                           'running your code or grading it. Pausing or stopping turns off live review.')
             if mode=='tests' and history.get():
                 options['historyHints'] = True
                 warning += ('\n\nShow earlier fixes is on. CodeTwin will compare failures with saved '
@@ -792,7 +800,7 @@ class Desktop:
             lines.append(f"Repeated on {live['streak']} checks.")
         if len(live['failed']) > 1:
             lines.extend(live['failed'])
-        if failed:
+        if failed or live['status']=='advisory':
             lines.extend(f'\nHint {n}   {hint}' for n,hint in enumerate(live['hints'][:self.hints_seen],1))
             if self.hints_seen < len(live['hints']):
                 self.live_hint.configure(text='Next hint' if self.hints_seen else 'Hint')
@@ -830,19 +838,23 @@ class Desktop:
         files = ttk.Combobox(w, values=self.current['files'], state='readonly', width=42)
         files.pack(fill='x', pady=6)
         files.current(0)
-        auto = button(w, 'Auto-detect exercise',
+        actions = box(w, WHITE)
+        actions.pack(fill='x', pady=4)
+        auto = button(actions, 'Auto-detect exercise',
                       lambda:check(files.get(), 'auto'), TEAL, WHITE)
-        auto.pack(fill='x', pady=4)
+        auto.pack(side='left', expand=True, fill='x')
+        button(actions, 'Check patterns only', lambda:check(files.get(), 'patterns')).pack(
+            side='left', expand=True, fill='x', padx=(5, 0))
         auto.focus_set()
-        label(w, 'Use one matching function or Solution method per file.\n'
-                 'Both snake_case and camelCase work.', 10, MUTED, justify='left').pack(
+        label(w, 'Patterns only   /   Search, windows, pointers and stacks. No execution.', 10, MUTED).pack(
             fill='x', pady=(6, 4))
         guide = box(w, WHITE)
         guide.pack(fill='x', pady=(0, 6))
         signatures = ('second_largest(nums)', 'two_sum(nums, target)',
                       'binary_search(nums, target)', 'valid_parentheses(s)',
                       'is_palindrome(s)', 'max_subarray(nums)',
-                      'move_zeroes(nums)', 'contains_duplicate(nums)')
+                      'move_zeroes(nums)', 'contains_duplicate(nums)',
+                      'daily_temperatures(temperatures)', 'length_of_longest_substring(s)')
         for i, signature in enumerate(signatures):
             label(guide, signature, 9).grid(row=i//2, column=i%2, sticky='w', padx=10, pady=2)
         label(w, 'Or choose a specific exercise', 10, MUTED).pack(fill='x')
@@ -947,6 +959,9 @@ class Desktop:
                         'and run each *Test.java main method with assertions enabled. '
                         'Run only trusted code. Java runs with your account permissions '
                         'and can access files outside those folders.')
+        elif op=='exercise' and extra.get('task')=='patterns':
+            message = ('Check patterns in '+extra['name']+' at the latest checkpoint? '
+                       'CodeTwin will inspect the source without running or grading it.')
         elif op not in ('undo','impact','repair'):
             message += '\n\nRun only trusted code. Python can access this computer even from temporary copies.'
         if not messagebox.askyesno('Confirm action',message,parent=self.win,default='no'):

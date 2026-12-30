@@ -51,6 +51,9 @@ function projectFeedback(point,result,previous) {
 function exerciseFeedback(result,previous) {
   const {message,task,category,detected,symbol}=result
   const view={...empty,message,task,detected,symbol}
+  if (category==='no_finding') return {...view,status:'ungraded',category}
+  if (category==='pattern_review') return {...view,status:'advisory',category,pattern:result.pattern,
+    hints:result.hints,trace:result.trace,evidence:result.evidence}
   if (result.passed===true) return {...view,status:'passed'}
   if (result.passed!==false) return {...view,status:'incomplete'}
   const prior=previous?.result

@@ -103,6 +103,23 @@ async function exerciseHints(){
     '  After   start = 0, end = 1'
   ])
   assert.equal(revealed.length,2)
+  source='raise AssertionError()\ndef minimumCapacity(low,high):\n while low<high:\n'+
+    '  pivot=(low+high)//2\n  if enough(pivot): high=pivot\n  else: low=pivot'
+  doc.version++
+  await review(undefined)
+  assert.equal(logs.length,2,'static evidence is opt-in')
+  await review('Show trace')
+  assert.match(logs[0],/minimumCapacity may stall at line 6/)
+  assert.ok(logs.includes('Static example (no execution)'))
+  assert.ok(!logs.includes('Variables before each line and at return'))
+  assert.deepEqual(revealed.pop(),[5,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  editor.window.showQuickPick=async items=>items.find(item=>item.label==='Check patterns only')
+  source='raise AssertionError()\ndef dailyTemperatures(values):\n pending=[]\n for v in values:\n'+
+    '  while pending[-1]<v and pending: pending.pop()\n  pending.append(v)'
+  doc.version++
+  await review('Next hint')
+  assert.match(logs[0],/Stack in dailyTemperatures may read an empty stack at line 5/)
+  assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }
