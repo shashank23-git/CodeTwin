@@ -81,6 +81,8 @@ class RunnerTests(unittest.TestCase):
 class PatternModeTests(unittest.TestCase):
     def test_static_modes_share_the_same_ungraded_feedback(self):
         samples = {
+            "pair_search": ("def match_costs(costs,budget):\n seen={}\n for i,c in enumerate(costs):\n"
+                            "  seen[c]=i\n  if budget-c in seen: return seen[budget-c], i"),
             "two_pointers": ("def pair(data):\n i,j=0,len(data)-1\n while i<j:\n"
                              "  if data[i]<data[j]: i-=1\n  else: j-=1"),
             "stack": ("def warmer(data):\n pending=[]\n for x in data:\n"
@@ -102,6 +104,20 @@ class PatternModeTests(unittest.TestCase):
                     self.assertIn(f'line {r["evidence"]["line"]}', r["message"])
                     self.assertTrue(r["trace"])
                     self.assertFalse({"passed", "detected", "actual", "expected"} & r.keys())
+
+    def test_pair_search_modes_preserve_execution_boundary(self):
+        source = ("class Solution:\n def twoSum(self,nums,target):\n"
+                  "  for i in range(len(nums)):\n   for j in range(i,len(nums)):\n"
+                  "    if nums[i]+nums[j]==target: return i,j")
+        result = review("raise AssertionError()\n" + source, "patterns")
+        self.assertEqual(result["symbol"], "Solution.twoSum")
+        self.assertEqual(result["pattern"], "pair_search")
+        self.assertEqual(result["evidence"]["line"], 5)
+        self.assertNotIn("passed", result)
+        fixed = source.replace("range(i,", "range(i+1,")
+        self.assertEqual(review(fixed, "patterns")["category"], "no_finding")
+        self.assertEqual(review(source, "auto")["category"], "reused_index")
+        self.assertTrue(review(fixed, "auto")["passed"])
 
     def test_named_exercise_does_not_run_even_after_edit(self):
         unsafe = ("raise AssertionError()\nclass Solution:\n def dailyTemperatures(self, data):\n"

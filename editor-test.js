@@ -120,6 +120,16 @@ async function exerciseHints(){
   await review('Next hint')
   assert.match(logs[0],/Stack in dailyTemperatures may read an empty stack at line 5/)
   assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='raise AssertionError()\ndef twoSum(prices,budget):\n seen={}\n for pos,cost in enumerate(prices):\n'+
+    '  seen[cost]=pos\n  if budget-cost in seen: return [seen[budget-cost],pos]'
+  doc.version++
+  await review(undefined)
+  assert.equal(logs.length,2,'a pair example should stay hidden until requested')
+  await review('Show trace')
+  assert.match(logs[0],/Pair search in twoSum may reuse one index at line 5/)
+  assert.ok(logs.includes('  After   seen = {3: 0}'))
+  assert.ok(logs.some(line=>line.includes('prices = [3, 3]')))
+  assert.deepEqual(revealed.pop(),[4,editor.TextEditorRevealType.InCenterIfOutsideViewport])
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }

@@ -1,15 +1,17 @@
 """Local AST checks shared by auto detection and the no-execution option."""
 import ast
 
+from pair_lookup import check_pair_lookup
+from pair_loops import check_pair_loops
 from pointer_progress import check_pointers
 from search_progress import check_search
 from stack_progress import check_stack
 from window_progress import check_window
 
 
-CHECKS = (check_search, check_window, check_pointers, check_stack)
+CHECKS = (check_search, check_window, check_pointers, check_stack, check_pair_lookup, check_pair_loops)
 LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
-          "two_pointers": "Two pointers", "stack": "Stack"}
+          "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search"}
 
 
 def review_patterns(tree):
