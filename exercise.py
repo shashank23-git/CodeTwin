@@ -15,7 +15,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
 from deviation import observe_case
-from pattern_review import review_patterns
+from pattern_review import review_patterns, static_symbol
 
 CASE_SECONDS = 3
 
@@ -326,12 +326,14 @@ def review(text, name, *, on_timeout=None):
         finding = review_patterns(tree)
         if finding:
             return {**info, **finding}
-        return dict(**info, category="no_finding",
+        return dict(**info, category="no_finding", symbol=static_symbol(tree),
                     message="No supported pattern issue found in this code. "
                             "No student code ran and correctness is unverified.")
     if name == "auto":
         match = recognize(tree)
         if isinstance(match, dict):
+            if match.get("category") == "unknown":
+                match["symbol"] = static_symbol(tree)
             return {**info, **match}
         name, definition, method = match
         info.update(detected=name, symbol=("Solution." if method else "") + definition.name)

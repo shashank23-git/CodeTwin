@@ -304,6 +304,37 @@ def check():
             wait(lambda: live_at(2, 'passed') and not ui.client.pending)
             assert ui.point()['id']==0 and previous==ui.body.get('1.0','end')
             assert not ui.live_hint.winfo_ismapped() and not ui.live_trace.winfo_ismapped()
+
+            # Keep the pinned baseline intact while reviewing a regression on a later save.
+            correct = student.read_bytes()
+            student.write_bytes(correct.replace(b'values[-2]', b'values[-1]'))
+            wait(lambda: live_at(3, 'failed') and ui.live_compare.winfo_ismapped() and not ui.client.pending)
+            live = ui.current['live']
+            change = live['trajectory']
+            assert (change['before'], change['after']) == (2, 3)
+            summary = ui.live_text.get('1.0','end')
+            assert change['summary'] in summary and live['hints'][0] not in summary
+            assert ui.live_compare.winfo_width() >= ui.live_compare.winfo_reqwidth()
+            ui.live_compare.invoke()
+            wait(lambda: button_named('Close') is not None)
+            popup = button_named('Close').winfo_toplevel()
+            assert find(popup,lambda w:isinstance(w,desktop.tk.Label) and '#2 to #3' in w['text'])
+            diff = find(popup,lambda w:isinstance(w,desktop.tk.Text))
+            shown = diff.get('1.0','end')
+            assert diff['state']=='disabled' and 'values[-2]' in shown and 'values[-1]' in shown
+            assert diff.tag_ranges('add') and diff.tag_ranges('del')
+            button_named('Close').invoke()
+            assert ui.hints_seen==0 and ui.point()['id']==0 and previous==ui.body.get('1.0','end')
+
+            # An old comparison must not pop up after the next review has arrived.
+            with patch.object(ui.client, 'send') as delayed:
+                ui.live_compare.invoke()
+                callback = delayed.call_args.args[1]
+            student.write_bytes(correct)
+            wait(lambda: live_at(4, 'passed') and ui.live_compare.winfo_ismapped() and not ui.client.pending)
+            assert ui.current['live']['trajectory']['summary'] in ui.live_text.get('1.0','end')
+            callback({'diff':'outdated'})
+            assert button_named('Close') is None
             ui.tools['pause'].invoke()
             wait(lambda: ui.current['state']=='paused')
             assert not ui.current.get('live') and not ui.live_panel.winfo_ismapped()

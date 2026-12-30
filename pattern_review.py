@@ -25,24 +25,40 @@ LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
           "bfs": "BFS", "dfs": "DFS", "linked_list": "Linked list", "binary_tree": "Binary tree"}
 
 
-def review_patterns(tree):
-    """Keep the evidence tied to one unambiguous function or method."""
-    candidates = []
+def _functions(tree):
     for node in tree.body:
         method = isinstance(node, ast.ClassDef) and node.name == "Solution"
         for fn in (node.body if method else [node]):
-            if not isinstance(fn, ast.FunctionDef):
-                continue
-            loops = [s for s in fn.body if isinstance(s, (ast.While, ast.For))]
-            if len(loops) > 1:
-                return
-            if finding := (check_seed(fn) or check_recursion(fn, method)
-                           or check_dfs(fn, method) or check_tree(fn, method)):
-                candidates.append((fn, method, None, finding))
-            elif loops:
-                candidates.append((fn, method, loops[0], None))
-            if len(candidates) > 1:
-                return
+            if isinstance(fn, ast.FunctionDef):
+                yield fn, method
+
+
+def static_symbol(tree):
+    """Link an ungraded edit only to a single, non-placeholder submission."""
+    functions = list(_functions(tree))
+    if len(functions) != 1:
+        return None
+    fn, method = functions[0]
+    if len(fn.name) > 64 or not any(isinstance(s, (ast.If, ast.For, ast.While, ast.Assign,
+                                                    ast.AnnAssign, ast.FunctionDef)) for s in fn.body):
+        return None
+    return ("Solution." if method else "") + fn.name
+
+
+def review_patterns(tree):
+    """Keep the evidence tied to one unambiguous function or method."""
+    candidates = []
+    for fn, method in _functions(tree):
+        loops = [s for s in fn.body if isinstance(s, (ast.While, ast.For))]
+        if len(loops) > 1:
+            return
+        if finding := (check_seed(fn) or check_recursion(fn, method)
+                       or check_dfs(fn, method) or check_tree(fn, method)):
+            candidates.append((fn, method, None, finding))
+        elif loops:
+            candidates.append((fn, method, loops[0], None))
+        if len(candidates) > 1:
+            return
     if not candidates:
         return
     fn, method, loop, finding = candidates[0]

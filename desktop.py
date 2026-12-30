@@ -24,6 +24,15 @@ def stamp(ms, date=False):
     return datetime.fromtimestamp(ms / 1000).strftime('%d %b %Y   %H:%M:%S' if date else '%H:%M:%S')
 
 
+def insert_review(output, text):
+    for tag, fg, bg in [('add', '#07614b','#dff7ec'), ('del','#a02d3e','#ffedf0'),
+                        ('file','#365680','#eff4fd'), ('hint',TEAL,WHITE)]:
+        output.tag_configure(tag, foreground=fg, background=bg)
+    for line in text.split('\n'):
+        tag = {'+ ':'add','- ':'del','@@':'file','PA':'hint'}.get(line[:2],'')
+        output.insert('end',line+'\n',tag)
+
+
 def insert_trace(output, result):
     evidence = result.get('evidence')
     if evidence:
@@ -172,6 +181,7 @@ class Desktop:
         self.live_text.pack(fill='x', expand=True)
         self.live_hint = button(self.live_panel, 'Hint', self.next_hint, RAIL, WHITE)
         self.live_trace = button(self.live_panel, 'Trace', self.show_trace, BG)
+        self.live_compare = button(self.live_panel, 'Compare edits', self.compare_edits, TEAL, WHITE)
         self.hints_seen = 0
         self.checkpoint_title = label(side, 'CHECKPOINTS', 10, MUTED, True)
         self.checkpoint_title.pack(fill='x', padx=17, pady=(12, 10))
@@ -229,9 +239,6 @@ class Desktop:
         scroll.pack(side='right', fill='y')
         self.body.configure(yscrollcommand=scroll.set)
         self.body.pack(fill='both', expand=True)
-        for tag, fg, bg in [('add', '#07614b','#dff7ec'), ('del','#a02d3e','#ffedf0'),
-                            ('file','#365680','#eff4fd'), ('hint',TEAL,WHITE)]:
-            self.body.tag_configure(tag, foreground=fg, background=bg)
         self.body.tag_configure('incident_link', foreground=TEAL, underline=True)
         self.body.tag_configure('incident_focus', background='#dff7ec')
         self.body.tag_bind('incident_link','<Enter>',lambda _:self.body.configure(cursor='hand2'))
@@ -259,9 +266,7 @@ class Desktop:
         self.incident_links = None
         self.body.configure(state='normal', cursor='xterm')
         self.body.delete('1.0','end')
-        for line in text.split('\n'):
-            tag = {'+ ':'add','- ':'del','@@':'file','PA':'hint'}.get(line[:2],'')
-            self.body.insert('end',line+'\n',tag)
+        insert_review(self.body, text)
         if trace_result:
             self.body.insert('end', '\n')
             insert_trace(self.body, trace_result)
@@ -784,6 +789,7 @@ class Desktop:
         live = self.current.get('live')
         self.live_hint.pack_forget()
         self.live_trace.pack_forget()
+        self.live_compare.pack_forget()
         if not live:
             self.live_panel.pack_forget()
             return
@@ -792,6 +798,11 @@ class Desktop:
         self.live_status.configure(text=f"#{live['point']}   /   {live['status'].capitalize()}",
             fg='#a02d3e' if failed else TEAL if live['status']=='passed' else MUTED)
         lines = [live['message']]
+        change = live.get('trajectory')
+        if change:
+            lines.insert(0, change['summary'])
+            if change.get('before') is not None and change.get('after') is not None:
+                self.live_compare.pack(side='bottom', fill='x', padx=8, pady=(0,8))
         if live.get('detected'):
             symbol = live.get('symbol') or live['detected']
             task = live['detected'].replace('_', ' ').title()
@@ -817,12 +828,9 @@ class Desktop:
         self.hints_seen += 1
         self.display_live()
 
-    def show_trace(self):
-        live = self.current['live']
-        w = self.dialog('Exercise trace')
-        symbol = live.get('symbol') or live.get('detected') or live['task']
-        label(w, f"#{live['point']}   /   {live['name']}   /   {symbol}", 11, INK, True).pack(
-            fill='x', pady=6)
+    def exercise_output(self, title, heading):
+        w = self.dialog(title)
+        label(w, heading, 11, INK, True, wraplength=530, justify='left').pack(fill='x', pady=6)
         button(w, 'Close', w.destroy).pack(side='bottom', pady=8)
         output = tk.Text(w, height=18, width=68, wrap='word', font=(MONO, 10), fg=INK, bg=WHITE,
                          padx=12, pady=10, bd=0, highlightthickness=0)
@@ -830,6 +838,31 @@ class Desktop:
         scroll.pack(side='right', fill='y')
         output.configure(yscrollcommand=scroll.set)
         output.pack(fill='both', expand=True)
+        return output
+
+    def compare_edits(self):
+        live = self.current.get('live')
+        if self.busy or not live or not self.live_compare.winfo_ismapped():
+            return
+        start = self.current['start']
+        change = live['trajectory']
+        before, after = change['before'], change['after']
+
+        def show_diff(result):
+            if (self.client.closed or self.busy or self.current.get('start') != start or
+                    self.current.get('live') != live or self.win.grab_current()):
+                return
+            heading = f"{live['name']}   /   #{before} to #{after}   /   Read-only"
+            output = self.exercise_output('Compare edits', heading)
+            insert_review(output, result['diff'])
+            output.configure(state='disabled')
+
+        self.client.send('exerciseDiff', show_diff, point=live['point'], before=before, after=after)
+
+    def show_trace(self):
+        live = self.current['live']
+        symbol = live.get('symbol') or live.get('detected') or live['task']
+        output = self.exercise_output('Exercise trace', f"#{live['point']}   /   {live['name']}   /   {symbol}")
         insert_trace(output, live)
         output.configure(state='disabled')
 

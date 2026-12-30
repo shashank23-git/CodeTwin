@@ -2,6 +2,7 @@
 // Only the current recording holds this state. Exercise data, consent and
 // traces never go to the history store. Completed project checks use runs.
 const core = require('./core')
+const {ExerciseHistory}=require('./exercise-history')
 const {comparisonChange} = require('./comparison-change')
 const {isJavaTest} = require('./java-files')
 const {isNodeTest} = require('./node-files')
@@ -66,6 +67,7 @@ function exerciseFeedback(result,previous) {
 
 class LiveReview {
   constructor(makeToken,store) {
+    this.exerciseHistory=new ExerciseHistory()
     this.makeToken=makeToken
     this.store=store
     this.feedback=null
@@ -97,6 +99,7 @@ class LiveReview {
     this.sync()
   }
   stop() {
+    this.exerciseHistory.reset()
     this.active?.cancel()
     this.recorder=this.previous=this.point=this.options=this.execute=this.historyHint=undefined
     this.feedback=null
@@ -169,6 +172,17 @@ class LiveReview {
     }
     const previous=this.previous
     const feedback=project?projectFeedback(point,result,previous):exerciseFeedback(result,previous)
+    if (!project) {
+      const {name,task}=this.options
+      const trajectory=this.exerciseHistory.observe(point,name,task,result)
+      if (trajectory) {
+        feedback.trajectory=trajectory
+        if (trajectory.kind==='cleared' && result.category==='unknown') {
+          feedback.status='ungraded'
+          feedback.message='No supported pattern issue found. Correctness is unverified.'
+        }
+      }
+    }
     if (project && feedback.status==='failed' && this.historyHint) {
       const match=this.historyHint(this.recorder.session,point.files,feedback.failed)
       if (match) {
@@ -183,6 +197,7 @@ class LiveReview {
     if (feedback.status!=='incomplete' && project && !manual) this.store(point,result)
     this.feedback={...this.options,point:point.id,...feedback}
     if (feedback.status!=='incomplete') this.previous={point,result,view:this.feedback}
+    else if (!project && result.category!=='syntax') this.previous=undefined
   }
   async check(point,token) {
     try {

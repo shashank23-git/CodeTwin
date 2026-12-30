@@ -79,6 +79,21 @@ class RunnerTests(unittest.TestCase):
 
 
 class PatternModeTests(unittest.TestCase):
+    def test_static_edits_identify_only_a_single_submission_without_grading(self):
+        source = ("def locate(low, high):\n while low<high:\n  mid=(low+high)//2\n"
+                  "  if enough(mid): high=mid\n  else: low=mid")
+        clean = source + "+1"
+        for mode in ("auto", "patterns"):
+            with self.subTest(mode=mode):
+                warning, cleared = review(source, mode), review(clean, mode)
+                self.assertEqual(warning["category"], "pattern_review")
+                self.assertEqual(warning["symbol"], "locate")
+                self.assertEqual(cleared["symbol"], "locate")
+                self.assertIn(cleared["category"], ("no_finding", "unknown"))
+                self.assertNotIn("passed", cleared)
+                self.assertIsNone(review(clean + "\ndef other(): pass", mode).get("symbol"))
+                self.assertIsNone(review("def locate(low, high): pass", mode).get("symbol"))
+
     def test_static_modes_share_the_same_ungraded_feedback(self):
         samples = {
             "recursion": ("def count(n):\n if n <= 1: return n\n return count(n) + count(n-1)"),

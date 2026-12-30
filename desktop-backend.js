@@ -247,6 +247,19 @@ async function handle(q){
   }
   const last=s.events.at(-1), selected=s.events[q.point??last.id]
   need(selected,'Missing checkpoint.')
+  if(q.op==='exerciseDiff'){
+    live.sync()
+    const view=live.view
+    const link=view?.trajectory
+    need(recorder&&s.state==='recording'&&view?.mode==='exercise'&&link&&
+      q.point===last.id&&view.point===q.point&&link.before===q.before&&link.after===q.after,
+      'The exercise changed. Open the latest comparison.')
+    const a=s.events[link.before],b=s.events[link.after],name=view.name
+    need(a&&b&&a.segment===last.segment&&b.segment===last.segment&&
+      Object.hasOwn(a.files,name)&&Object.hasOwn(b.files,name),'Missing exercise comparison.')
+    fresh(last)
+    return {diff:diff({[name]:a.files[name]},{[name]:b.files[name]})}
+  }
   if(q.op==='label'){
     need(recorder&&s.state==='recording'&&selected.changed.length,'Choose a recorded edit.')
     need(['Human','AI','Unknown'].includes(q.origin),'Invalid origin.')
