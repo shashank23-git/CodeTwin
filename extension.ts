@@ -230,7 +230,7 @@ export function activate(context: import('vscode').ExtensionContext) {
       if(Buffer.byteLength(source)>128*1024)throw Error('Select a smaller exercise file.')
       const pick=await ui.showQuickPick([
         {label:'Detect exercise',description:'Test a supported exercise or inspect an unfamiliar algorithm',id:'auto'},
-        {label:'Check patterns only',description:'Inspect loops, recursion and dynamic programming without running student code',id:'patterns'},
+        {label:'Check patterns only',description:'Inspect loops, recursion, dynamic programming and graphs without running student code',id:'patterns'},
         {label:'Second largest distinct value',description:'second_largest(nums) · return None with fewer than two distinct values',id:'second_largest'},
         {label:'Two Sum',description:'two_sum(nums, target) · return two distinct indices',id:'two_sum'}
       ],{placeHolder:'Choose the exercise in this file'})

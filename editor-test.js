@@ -142,6 +142,15 @@ async function exerciseHints(){
   assert.match(logs[0],/Dynamic programming in ways may overwrite a previous term at line 4/)
   assert.ok(logs.includes('  After   a = 2, b = 2'))
   assert.deepEqual(revealed.pop(),[3,editor.TextEditorRevealType.InCenterIfOutsideViewport])
+  source='raise AssertionError()\ndef walk(graph,start):\n seen={start}\n q=deque([start])\n'+
+    ' while q:\n  u=q.popleft()\n  for v in graph[u]:\n   if v not in seen:\n    seen.add(v)\n    q.append(u)'
+  doc.version++
+  await review(undefined)
+  assert.equal(logs.length,2,'the graph example stays hidden until requested')
+  await review('Show trace')
+  assert.match(logs[0],/BFS in walk may put the current node back at line 10/)
+  assert.ok(logs.includes('  After   q = [0]'))
+  assert.deepEqual(revealed.pop(),[9,editor.TextEditorRevealType.InCenterIfOutsideViewport])
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }

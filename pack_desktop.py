@@ -22,6 +22,7 @@ FILES = (
     "pattern_review.py", "window_progress.py", "pointer_progress.py", "stack_progress.py",
     "pair_lookup.py", "pair_loops.py",
     "recursion_progress.py", "dp_rows.py", "dp_rolling.py",
+    "graph_progress.py", "dfs_progress.py",
     "demo/checkout.py",
     "demo/pricing.py", "demo/test_checkout.py", "exercises/student.py",
     "js-demo/pricing.js", "js-demo/pricing.test.js",

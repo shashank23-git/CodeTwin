@@ -846,7 +846,7 @@ class Desktop:
         button(actions, 'Check patterns only', lambda:check(files.get(), 'patterns')).pack(
             side='left', expand=True, fill='x', padx=(5, 0))
         auto.focus_set()
-        label(w, 'Inspect loops, recursion and dynamic programming without running code.', 10, MUTED).pack(
+        label(w, 'Inspect loops, recursion, dynamic programming and graphs without running code.', 10, MUTED).pack(
             fill='x', pady=(6, 4))
         guide = box(w, WHITE)
         guide.pack(fill='x', pady=(0, 6))
