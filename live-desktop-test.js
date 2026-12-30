@@ -160,6 +160,25 @@ async function test() {
     const recognized = await autoResult('passed',right)
     assert.equal(recognized.detected,'second_largest')
     assert.equal(recognized.streak,0)
+    await send('liveStop')
+    const patterns = {...exercise,task:'patterns'}
+    await send('liveStart',patterns)
+    await result('ungraded',point-1)
+    const stack = sentinel+'def dailyTemperatures(values):\n pending=[]\n for v in values:\n'+
+      '  while pending[-1]<v and pending: pending.pop()\n  pending.append(v)\n'
+    save('student.py',stack)
+    const alert = await result('advisory',point++)
+    assert.equal(alert.live.pattern,'stack')
+    assert.equal(alert.live.streak,0)
+    assert.equal(alert.live.hints.length,2)
+    assert.equal(alert.live.evidence.line,6)
+    assert.equal((await send('exercise',patterns)).pattern,'stack')
+    save('student.py',stack.replace('pending[-1]<v and pending','pending and pending[-1]<v'))
+    const clean = await result('ungraded',point)
+    assert.deepEqual(clean.live.trace,[])
+    assert.deepEqual(clean.live.hints,[])
+    assert.equal(clean.live.evidence,undefined)
+    assert.deepEqual(executions(),[],'Patterns only must never execute recognized submissions')
     assert.deepEqual((await send('stop')).runs,[])
 
     // Use the shipped checkout example. Two unfinished features already fail

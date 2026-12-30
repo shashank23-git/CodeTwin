@@ -83,6 +83,7 @@ def check():
 
             def check_exercise_guide():
                 picker = button_named('Auto-detect exercise').winfo_toplevel()
+                assert button_named('Check patterns only').winfo_toplevel() == picker
                 wait(picker.winfo_ismapped)
                 assert picker.winfo_reqwidth() <= 960 and picker.winfo_reqheight() <= 620
                 for signature in ('daily_temperatures(temperatures)', 'length_of_longest_substring(s)'):

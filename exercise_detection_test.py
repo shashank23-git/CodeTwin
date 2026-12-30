@@ -78,6 +78,102 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(r["category"], "load_error")
 
 
+class PatternModeTests(unittest.TestCase):
+    def test_static_modes_share_the_same_ungraded_feedback(self):
+        samples = {
+            "two_pointers": ("def pair(data):\n i,j=0,len(data)-1\n while i<j:\n"
+                             "  if data[i]<data[j]: i-=1\n  else: j-=1"),
+            "stack": ("def warmer(data):\n pending=[]\n for x in data:\n"
+                      "  while pending[-1]<x and pending: pending.pop()\n  pending.append(x)"),
+            "sliding_window": ("def span(data):\n left=0\n seen=set()\n for x in data:\n"
+                               "  while x in seen:\n   seen.remove(x)\n   left+=1\n  seen.add(x)"),
+            "binary_search": ("def bound(i,j):\n while i<j:\n  m=(i+j)//2\n"
+                              "  if feasible(m): j=m\n  else: i=m"),
+        }
+        for pattern, source in samples.items():
+            for mode in ("auto", "patterns"):
+                with self.subTest(pattern=pattern, mode=mode):
+                    r = review("raise AssertionError()\n" + source, mode)
+                    self.assertEqual(r["category"], "pattern_review")
+                    self.assertEqual(r["pattern"], pattern)
+                    self.assertEqual(r["hint"], r["hints"][0])
+                    self.assertEqual(len(set(r["hints"])), 2)
+                    self.assertTrue(all(q.endswith("?") for q in r["hints"]))
+                    self.assertIn(f'line {r["evidence"]["line"]}', r["message"])
+                    self.assertTrue(r["trace"])
+                    self.assertFalse({"passed", "detected", "actual", "expected"} & r.keys())
+
+    def test_named_exercise_does_not_run_even_after_edit(self):
+        unsafe = ("raise AssertionError()\nclass Solution:\n def dailyTemperatures(self, data):\n"
+                  "  st=[]\n  for x in data:\n   while st[-1]<x and st: st.pop()\n   st.append(x)")
+        self.assertEqual(review(unsafe, "patterns")["symbol"], "Solution.dailyTemperatures")
+        for source in (unsafe.replace("st[-1]<x and st", "st and st[-1]<x"),
+                       unsafe + "\n  for x in data: pass", "raise AssertionError()\ndef twoSum(a,t): pass"):
+            r = review(source, "patterns")
+            self.assertEqual(r["category"], "no_finding")
+            self.assertFalse({"passed", "hint", "evidence", "trace"} & r.keys())
+        self.assertEqual(review("def twoSum(", "patterns")["category"], "syntax")
+
+
+class SearchProgressTests(unittest.TestCase):
+    def test_unfamiliar_solution_never_runs_or_gets_a_grade(self):
+        result = review("""raise AssertionError("must not run")
+class Solution:
+    def firstBadVersion(self, n):
+        begin, end = 1, n
+        while begin < end:
+            pivot = begin + (end - begin) // 2
+            if isBadVersion(pivot): end = pivot
+            else: begin = pivot
+        return begin
+""", "auto")
+        self.assertEqual(result["category"], "pattern_review")
+        self.assertEqual(result["symbol"], "Solution.firstBadVersion")
+        self.assertEqual(result["pattern"], "binary_search")
+        self.assertFalse({"passed", "detected", "actual", "expected", "checks"} & result.keys())
+        self.assertEqual(result["evidence"]["line"], 8)
+        self.assertEqual(result["evidence"]["before"], "begin = 1, end = 2")
+        self.assertEqual(result["evidence"]["after"], result["evidence"]["before"])
+        self.assertIn("pivot = 1", result["trace"][1])
+        self.assertIn("False", result["trace"][2])
+        self.assertEqual(result["hint"], result["hints"][0])
+        self.assertEqual(len(set(result["hints"])), 2)
+        self.assertTrue(all(h.endswith("?") for h in result["hints"]))
+
+    def check_loop(self, guard="a < b", mid="(a+b)//2", branch="if v[k] < t: a=k\n  else: b=k-1"):
+        return review(f"def locate(v,t,a,b):\n while {guard}:\n  k={mid}\n  {branch}\n return a", "auto")
+
+    def test_rounding_and_inclusive_interval(self):
+        r = self.check_loop("b > a", "(b+a+1)>>1", "if valid(k): b=k\n  else: a=k+1")
+        self.assertEqual(r["evidence"]["line"], 4)
+        self.assertIn("k = 2", r["trace"][1])
+        self.assertIn("True", r["trace"][2])
+        r = self.check_loop("b >= a", "a + (b-a)//2",
+                            "if v[k]==t: return k\n  if v[k]<t: a=k+1\n  else: b=k")
+        self.assertEqual(r["evidence"]["line"], 6)
+        self.assertEqual(r["evidence"]["before"], "a = 1, b = 1")
+        self.assertIn("k = 1", r["trace"][1])
+
+    def test_no_advisory_on_progress_or_uncertain_paths(self):
+        for args in [
+            ("a < b", "(a+b)//2", "if good(k): b=k\n  else: a=k+1"),
+            ("a < b", "a+(b-a+1)//2", "if good(k): a=k\n  else: b=k-1"),
+            ("a <= b", "(a+b)//2", "if good(k): b=k-1\n  else: a=k+1"),
+            ("a < b", "(a+b)/2"), ("a < b", "(a+c)//2"), ("a < b", "(a+b)//3"),
+            ("a+1 < b",), ("a != b",), ("a < b", "(a+b)//2", "if k>a: a=k"),
+            ("a < b", "(a+b)//2", "if k>10: a=k"),
+            ("a < b", "(a+b)//2", "if k==k: b=k\n  else: a=k"),
+            ("a < b", "(a+b)//2", "if good(k): a=k; break"),
+            ("a < b", "(a+b)//2", "if good(k): a=k\n  a+=1"),
+            ("a < b", "(a+b)//2", "if good(k): a=k; return k"),
+            ("a < b", "(a+b)//2", "if k==a: return k\n  if good(k): a=k"),
+            ("a < b", "(a+b)//2", "if (b:=f(k)): a=k"),
+            ("a < b", "(a+b)//2", "if good(k): a=k\n  while other(): break"),
+        ]:
+            with self.subTest(args=args):
+                self.assertEqual(self.check_loop(*args)["category"], "unknown")
+
+
 class DeviationTests(unittest.TestCase):
     def test_lost_rank_survives_a_truncated_trace(self):
         source = Path(__file__).with_name("exercises").joinpath("student.py").read_text()
