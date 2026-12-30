@@ -20,6 +20,7 @@ FILES = (
     "replay.py", "runner.py", "scope_review.py", "apply.js", "incidents.js", "patterns.js", "comparison-change.js",
     "example.js", "fixture.json", "exercise.py", "exercise_cases.py", "deviation.py", "search_progress.py",
     "pattern_review.py", "window_progress.py", "pointer_progress.py", "stack_progress.py",
+    "pair_lookup.py", "pair_loops.py",
     "demo/checkout.py",
     "demo/pricing.py", "demo/test_checkout.py", "exercises/student.py",
     "js-demo/pricing.js", "js-demo/pricing.test.js",

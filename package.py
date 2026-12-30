@@ -8,7 +8,7 @@ types="<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Types xmlns=\"http://schemas
 out.mkdir(parents=True, exist_ok=True)
 ElementTree.fromstring(manifest)
 ElementTree.fromstring(types)
-ship="package.json extension.js history.js engine.js core.js fixture.json example.js runner.py worker.js replay.py bridge.py exercise.py exercise_cases.py deviation.py search_progress.py pattern_review.py window_progress.py pointer_progress.py stack_progress.py apply.js incidents.js scope_review.py".split()
+ship="package.json extension.js history.js engine.js core.js fixture.json example.js runner.py worker.js replay.py bridge.py exercise.py exercise_cases.py deviation.py search_progress.py pattern_review.py window_progress.py pointer_progress.py stack_progress.py pair_loops.py pair_lookup.py apply.js incidents.js scope_review.py".split()
 vsix=out/"CodeTwin-0.4.0.vsix"
 with zipfile.ZipFile(vsix,"w",zipfile.ZIP_DEFLATED) as z:
     z.writestr("[Content_Types].xml",types)
@@ -19,7 +19,7 @@ with zipfile.ZipFile(vsix) as z:
     assert z.testzip() is None
     assert json.loads(z.read("extension/package.json"))["version"]=="0.4.0"
 with zipfile.ZipFile(out/"CodeTwin-0.4.0.zip","w",zipfile.ZIP_DEFLATED) as z:
-    for name in ship+"apply-test.js incidents-test.js scope_test.py window_progress_test.py pointer_progress_test.py stack_progress_test.py release-test.js history.ts extension.ts engine.ts compile.js smoke.js checks.js host-test.js editor-test.js exercise-test.js exercises/student.py package.py .vscode/launch.json".split():
+    for name in ship+"apply-test.js incidents-test.js scope_test.py window_progress_test.py pointer_progress_test.py stack_progress_test.py pair_loops_test.py pair_lookup_test.py release-test.js history.ts extension.ts engine.ts compile.js smoke.js checks.js host-test.js editor-test.js exercise-test.js exercises/student.py package.py .vscode/launch.json".split():
         z.write(root/name,"CodeTwin/"+name)
     for path in (root/"demo").glob("*.py"):
         z.write(path,"CodeTwin/demo/"+path.name)

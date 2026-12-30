@@ -178,6 +178,17 @@ async function test() {
     assert.deepEqual(clean.live.trace,[])
     assert.deepEqual(clean.live.hints,[])
     assert.equal(clean.live.evidence,undefined)
+    const prices = sentinel+'def twoSum(prices,budget):\n seen={}\n for i,x in enumerate(prices):\n'+
+      '  seen[x]=i\n  if budget-x in seen: return i,seen[budget-x]\n'
+    save('student.py',prices)
+    const reuse = await result('advisory',++point)
+    assert.equal(reuse.live.pattern,'pair_search')
+    assert.equal(reuse.live.evidence.line,6)
+    assert.equal(reuse.live.streak,0)
+    save('student.py',prices.replace('  seen[x]=i\n','')+'  seen[x]=i\n')
+    const distinct = await result('ungraded',++point)
+    assert.deepEqual(distinct.live.trace,[])
+    assert.equal(distinct.live.evidence,undefined)
     assert.deepEqual(executions(),[],'Patterns only must never execute recognized submissions')
     assert.deepEqual((await send('stop')).runs,[])
 
