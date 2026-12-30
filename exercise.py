@@ -15,6 +15,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
 from deviation import observe_case
+from pattern_review import review_patterns
 
 CASE_SECONDS = 3
 
@@ -173,6 +174,9 @@ def candidates(tree):
 def recognize(tree):
     matches = list(candidates(tree))
     if not matches:
+        finding = review_patterns(tree)
+        if finding:
+            return finding
         return dict(category="unknown", message="No match. Use a name like two_sum or binarySearch. For solve, search or isValid, start its docstring with the problem title.")
     if len(matches) != 1:
         found = ", ".join(fn.name[:40] for _, fn, _ in matches[:3])
@@ -311,6 +315,14 @@ def review(text, name, *, on_timeout=None):
         return dict(task=name, category="syntax",
                     message=f"Complete the syntax on line {e.lineno} before checking.")
     info = {"task": name}
+    # This option never falls through to grading, even for a familiar name.
+    if name == "patterns":
+        finding = review_patterns(tree)
+        if finding:
+            return {**info, **finding}
+        return dict(**info, category="no_finding",
+                    message="No supported pattern issue found. Only simple loops are checked. "
+                            "No student code ran and correctness is unverified.")
     if name == "auto":
         match = recognize(tree)
         if isinstance(match, dict):
