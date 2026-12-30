@@ -214,6 +214,23 @@ async function test() {
     const visited = await result('ungraded',++point)
     assert.equal(visited.live.evidence,undefined)
     assert.deepEqual(visited.live.trace,[])
+    const reverseList = sentinel+'def flip(head):\n prev,curr=None,head\n while curr:\n'+
+      '  curr.next=prev\n  prev=curr\n  curr=curr.next\n return prev\n'
+    save('student.py',reverseList)
+    const lostLink = await result('advisory',++point)
+    assert.equal(lostLink.live.pattern,'linked_list')
+    assert.equal(lostLink.live.evidence.line,8)
+    assert.equal(lostLink.live.streak,0)
+    const depth = sentinel+'def depth(node):\n if not node: return 0\n'+
+      ' return 1+max(depth(node.left),depth(node.left))\n'
+    save('student.py',depth)
+    const repeatedChild = await result('advisory',++point)
+    assert.equal(repeatedChild.live.pattern,'binary_tree')
+    assert.equal(repeatedChild.live.evidence.line,5)
+    save('student.py',depth.replace('node.left))','node.right))'))
+    const bothChildren = await result('ungraded',++point)
+    assert.equal(bothChildren.live.evidence,undefined)
+    assert.deepEqual(bothChildren.live.trace,[])
     assert.deepEqual(executions(),[],'Patterns only must never execute recognized submissions')
     assert.deepEqual((await send('stop')).runs,[])
 

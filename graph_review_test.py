@@ -175,13 +175,16 @@ class GraphReviewTests(unittest.TestCase):
                 folder = Path(temp)
                 with zipfile.ZipFile(root / "releases" / name) as package:
                     self.assertIsNone(package.testzip())
-                    for module in ("dfs_progress.py", "graph_progress.py", "pattern_review.py"):
+                    for module in ("dfs_progress.py", "graph_progress.py", "pattern_review.py",
+                                   "list_progress.py", "list_reversal.py", "tree_progress.py"):
                         self.assertEqual(package.read(prefix + module).decode().splitlines(),
                                          (root / module).read_text(encoding="utf8").splitlines())
                     for member in package.namelist():
                         if member.startswith(prefix) and member.endswith(".py") and "/" not in member[len(prefix):]:
                             (folder / member[len(prefix):]).write_bytes(package.read(member))
-                for code, pattern in ((WALK.replace("q.append(v)", "q.append(u)"), "bfs"),
+                from structure_review_test import REVERSE, DEPTH, SCAN
+                for code, pattern in ((REVERSE, "linked_list"), (DEPTH, "binary_tree"), (SCAN, None),
+                                      (WALK.replace("q.append(v)", "q.append(u)"), "bfs"),
                                       (NESTED, "dfs"), (WALK, None)):
                     (folder / "student.py").write_text(code, encoding="utf8")
                     output = subprocess.check_output(
