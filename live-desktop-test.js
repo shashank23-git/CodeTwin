@@ -204,6 +204,16 @@ async function test() {
     const independent = await result('ungraded',++point)
     assert.equal(independent.live.evidence,undefined)
     assert.deepEqual(independent.live.hints,[])
+    const walk = sentinel+'def visit(g,u,seen):\n if u in seen: return\n for v in g[u]:\n  visit(g,v,seen)\n seen.add(u)\n'
+    save('student.py',walk)
+    const delayed = await result('advisory',++point)
+    assert.equal(delayed.live.pattern,'dfs')
+    assert.equal(delayed.live.evidence.line,6)
+    assert.equal(delayed.live.streak,0)
+    save('student.py',walk.replace(' seen.add(u)\n','').replace(' for v',' seen.add(u)\n for v'))
+    const visited = await result('ungraded',++point)
+    assert.equal(visited.live.evidence,undefined)
+    assert.deepEqual(visited.live.trace,[])
     assert.deepEqual(executions(),[],'Patterns only must never execute recognized submissions')
     assert.deepEqual((await send('stop')).runs,[])
 

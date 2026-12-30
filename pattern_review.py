@@ -1,6 +1,8 @@
 """Local AST checks shared by auto detection and the no-execution option."""
 import ast
 
+from dfs_progress import check_dfs
+from graph_progress import check_frontier
 from dp_rolling import check_rolling
 from dp_rows import check_rows, check_seed
 from pair_lookup import check_pair_lookup
@@ -13,10 +15,11 @@ from window_progress import check_window
 
 
 LOOP_CHECKS = (check_search, check_window, check_pointers, check_stack, check_pair_lookup,
-               check_pair_loops, check_rows, check_rolling)
+               check_pair_loops, check_rows, check_rolling, check_frontier)
 LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
           "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search",
-          "recursion": "Recursion", "dynamic_programming": "Dynamic programming"}
+          "recursion": "Recursion", "dynamic_programming": "Dynamic programming",
+          "bfs": "BFS", "dfs": "DFS"}
 
 
 def review_patterns(tree):
@@ -30,7 +33,7 @@ def review_patterns(tree):
             loops = [s for s in fn.body if isinstance(s, (ast.While, ast.For))]
             if len(loops) > 1:
                 return
-            if finding := check_seed(fn) or check_recursion(fn, method):
+            if finding := check_seed(fn) or check_recursion(fn, method) or check_dfs(fn, method):
                 candidates.append((fn, method, None, finding))
             elif loops:
                 candidates.append((fn, method, loops[0], None))

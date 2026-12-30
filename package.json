@@ -150,6 +150,6 @@
   },
   "scripts": {
     "build": "node compile.js",
-    "test": "node checks.js && node apply-test.js && node incidents-test.js && python -B -m unittest scope_test window_progress_test pointer_progress_test stack_progress_test pair_loops_test pair_lookup_test recursion_progress_test dp_rolling_test dp_rows_test && node smoke.js && node editor-test.js && node exercise-test.js && node release-test.js"
+    "test": "node checks.js && node apply-test.js && node incidents-test.js && python -B -m unittest scope_test window_progress_test pointer_progress_test stack_progress_test pair_loops_test pair_lookup_test recursion_progress_test dp_rolling_test dp_rows_test graph_review_test && node smoke.js && node editor-test.js && node exercise-test.js && node release-test.js"
   }
 }
