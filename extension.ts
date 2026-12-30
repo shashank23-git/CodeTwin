@@ -7,6 +7,7 @@ const C=require('./core')
 const engine=require('./engine')
 import {History} from './history'
 const {run}=require('./worker')
+const {ExerciseHistory}=require('./exercise-history')
 const {checkout}=require('./example')
 
 export function activate(context: import('vscode').ExtensionContext) {
@@ -18,6 +19,8 @@ export function activate(context: import('vscode').ExtensionContext) {
   bar.command='codetwin.menu'
   bar.tooltip='CodeTwin • session controls'
   const views=new Map()
+  const exerciseHistory=new ExerciseHistory()
+  let exerciseSession
   let session, root, chosen:string[]=[], nonce=0, busy=false
   const time=ms=>Math.floor(ms/60000)+'m '+Math.floor(ms/1000%60)+'s'
   const showError=e=>ui.showErrorMessage('CodeTwin · '+e.message)
@@ -54,6 +57,10 @@ export function activate(context: import('vscode').ExtensionContext) {
     signal.fire(undefined);tick()
     if(session&&!session.example&&!session.readonly){
       try{archive.save(session)}catch(err){C.pause(session);tick();showError(err)}
+    }
+    if(session!==exerciseSession||session?.state!=='recording'){
+      exerciseHistory.reset()
+      exerciseSession=session
     }
   }
   const timer=setInterval(tick,5000)
@@ -241,13 +248,28 @@ export function activate(context: import('vscode').ExtensionContext) {
         detail:patterns?'The Python analyzer reads the current text, including unsaved edits. No tests or grading.':path.basename(doc.uri.fsPath)+' · '+python+' · Includes unsaved changes. Only run trusted code. It can access your computer.'},'Check exercise')
       if(!ok||ok!=='Check exercise'||doc.isClosed||doc.version!==version)return
       if(tracked(doc)){C.activity(session);capture('Exercise check')}
+      const name=path.basename(doc.uri.fsPath)
+      const recording=tracked(doc)?session:undefined
+      const point=recording?.events.at(-1)
+      const linked=point?.files[name]===source
+      if(!linked)exerciseHistory.reset()
       const result=await ui.withProgress({location:vscode.ProgressLocation.Notification,cancellable:true,title:'Checking exercise'},
         async(_,token)=>run({'student.py':source},python,token,pick.id))
-      const current=()=>!doc.isClosed&&doc.version===version
+      const current=()=>!doc.isClosed&&doc.version===version&&(!linked||(tracked(doc)&&session===recording&&recording.segment===point.segment&&recording.events.at(-1).files[name]===source))
       if(!current())return ui.showInformationMessage('Exercise changed. Check the latest version again.')
-      output.clear();output.appendLine(result.message);output.show(true)
-      if(!result.hint)return ui.showInformationMessage(result.message)
-      if(await ui.showInformationMessage(result.message,'Give me a hint')!=='Give me a hint'||!current())return
+      const change=linked?exerciseHistory.observe(point,name,pick.id,result):undefined
+      const message=change?result.message+'\n'+change.summary:result.message
+      output.clear();output.appendLine(message);output.show(true)
+      const before=change?.before!=null?recording.events[change.before]:undefined
+      const after=change?.after!=null?recording.events[change.after]:undefined
+      const compare=before&&after&&before.segment===point.segment&&after.segment===point.segment
+      const options=result.hint?['Give me a hint']:[]
+      if(compare)options.push('Compare edits')
+      const action=await ui.showInformationMessage(message,...options)
+      if(!current())return
+      if(action==='Compare edits'&&compare)
+        return diff(before.files,after.files,{name,text:name+'  #'+before.id+' to #'+after.id})
+      if(action!=='Give me a hint'||!result.hint)return
       output.appendLine(result.hint)
       const next=result.hints?.[1]
       const actions=next?['Next hint','Show trace']:['Show trace']

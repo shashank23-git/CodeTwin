@@ -85,8 +85,16 @@ async function test() {
     save('student.py',right)
     const fixed = await result('passed',2)
     assert.deepEqual(fixed.live.hints,[])
+    assert.equal(fixed.live.trajectory.kind,'recovered')
+    const comparison = {point:2,before:0,after:2}
+    const compared = await send('exerciseDiff',comparison)
+    assert.match(compared.diff,/return max/)
+    assert.match(compared.diff,/sorted/)
+    await send('exerciseDiff',{...comparison,before:1},true)
+    await send('exerciseDiff',{...comparison,point:1},true)
     assert.deepEqual(fixed.runs,[],'Exercise feedback must not count as a project test')
     assert.equal((await send('liveStop')).live,null)
+    await send('exerciseDiff',comparison,true)
     fs.unlinkSync(marker)
     save('student.py',wrong)
     await wait('save after liveStop',s=>s.events.length===4)
@@ -178,6 +186,9 @@ async function test() {
     assert.deepEqual(clean.live.trace,[])
     assert.deepEqual(clean.live.hints,[])
     assert.equal(clean.live.evidence,undefined)
+    assert.equal(clean.live.trajectory.kind,'cleared')
+    assert.match(clean.live.trajectory.summary,/No tests ran/)
+    assert.doesNotMatch(clean.live.trajectory.summary,/pass|fail/i)
     const prices = sentinel+'def twoSum(prices,budget):\n seen={}\n for i,x in enumerate(prices):\n'+
       '  seen[x]=i\n  if budget-x in seen: return i,seen[budget-x]\n'
     save('student.py',prices)

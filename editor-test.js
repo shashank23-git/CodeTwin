@@ -166,6 +166,57 @@ async function exerciseHints(){
   await review('Show trace',()=>{editor.window.activeTextEditor=undefined})
   assert.equal(revealed.length,2,'do not scroll a background editor')
 }
+async function exerciseTransitions(){
+  const good='def second_largest(nums):\n    values=sorted(set(nums))\n    return values[-2] if len(values)>1 else None\n'
+  const bad=fs.readFileSync(path.join(__dirname,'exercises','student.py'),'utf8')
+  let source=good
+  const doc={uri,getText:()=>source,version:1,isClosed:false}
+  editor.workspace.textDocuments=[doc]
+  editor.window.activeTextEditor={document:doc}
+  editor.window.showQuickPick=async(items,opt)=>opt?.canPickMany?
+    items.filter(item=>item.label==='pricing.py'):items.find(item=>item.id==='second_largest')
+  const prompts=[]
+  let stale=false
+  editor.window.showInformationMessage=async(text,...actions)=>{
+    if(actions[0]?.modal)return actions[1]
+    prompts.push({text,actions})
+    if(stale)doc.version++
+    if(actions.includes('Compare edits'))return 'Compare edits'
+  }
+  diffs.length=0
+  await cmd('start')
+  await cmd('exercise')
+  assert.deepEqual(prompts.at(-1).actions,[])
+  source=bad
+  doc.version++
+  await cmd('exercise')
+  assert.match(prompts.at(-1).text,/Last pass #0\. First failed check #1\./)
+  assert.deepEqual(prompts.at(-1).actions,['Give me a hint','Compare edits'])
+  assert.deepEqual(diffs,[[good,bad]])
+  source=good
+  doc.version++
+  await cmd('exercise')
+  assert.match(prompts.at(-1).text,/Passing again at #2\. Last failed check #1\./)
+  assert.deepEqual(prompts.at(-1).actions,['Compare edits'])
+  assert.deepEqual(diffs,[[good,bad],[bad,good]])
+  source=bad
+  doc.version++
+  stale=true
+  await cmd('exercise')
+  stale=false
+  assert.ok(prompts.at(-1).actions.includes('Compare edits'))
+  assert.equal(diffs.length,2,'an edit while the prompt is open invalidates the comparison')
+  await cmd('toggle')
+  source=good
+  doc.version++
+  await cmd('toggle')
+  await cmd('exercise')
+  assert.deepEqual(prompts.at(-1).actions,[],'a paused session gap resets exercise history')
+  assert.equal(diffs.length,2)
+  await cmd('stop')
+  editor.workspace.textDocuments=[]
+  editor.window.activeTextEditor=undefined
+}
 async function exercise(){
   init()
   await cmd('start')
@@ -209,6 +260,7 @@ async function exercise(){
   assert.equal(view.getChildren().filter(r=>r.label.startsWith('#')).length,2)
   await cmd('stop')
   await exerciseHints()
+  await exerciseTransitions()
   console.log('Passed: exercise hints and traces, local saves, reopen, compare, denied run, approved real Python recovery, unchanged files, pause gap.')
 }
 exercise().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>{dispose();fs.rmSync(project,{recursive:true,force:true})})
