@@ -69,11 +69,30 @@ def _initialized(fn, loop, seen, left, index):
                     initial.add(name)
 
 
+def window_approach(fn, loop):
+    """Identify duplicate windows before the incoming item is added."""
+    return _window(fn, loop, identify=True) is True
+
+
 def check_window(fn, loop):
+    return _window(fn, loop, identify=False)
+
+
+def _window(fn, loop, *, identify):
     iteration = _iteration(loop)
     if not iteration:
         return
     seq, index, item = iteration
+    params = {arg.arg for arg in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs}
+    if seq not in params or params & {"set", "enumerate", "range", "len"}:
+        return
+    # Do not use 'abb' as a witness for a transformed or replaced sequence.
+    for stmt in fn.body[:fn.body.index(loop)]:
+        for node in ast.walk(stmt):
+            if (isinstance(node, ast.Name) and node.id == seq and isinstance(node.ctx, ast.Store)
+                    or isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id == seq):
+                return
     body = loop.body
     if not item and isinstance(body[0], ast.Assign):
         alias = body[0]
@@ -85,7 +104,7 @@ def check_window(fn, loop):
     def incoming(expr):
         return (isinstance(expr, ast.Name) and expr.id == item) or _indexed(expr, seq, index)
 
-    if len(body) < 2 or not isinstance(body[0], ast.While):
+    if not body or not isinstance(body[0], ast.While):
         return
     shrink = body[0]
     match shrink.test:
@@ -96,12 +115,20 @@ def check_window(fn, loop):
     if len(shrink.body) != 2 or shrink.orelse:
         return
     removal, advance = shrink.body
+    early = _increment(removal) is not None
+    if early:
+        advance, removal = removal, advance
     left = _increment(advance)
-    if not left or not incoming(_argument(removal, seen, {"remove", "discard"})):
+    arg = _argument(removal, seen, {"remove", "discard"})
+    if not left or not (_indexed(arg, seq, left) or (not early and incoming(arg))):
         return
-    if not incoming(_argument(body[1], seen, {"add"})):
+    # An incoming item must have been added before a duplicate can be reached.
+    if len(body) == 1:
+        if not identify:
+            return
+    elif not incoming(_argument(body[1], seen, {"add"})):
         return
-    if isinstance(loop, ast.While) and _increment(body[-1]) != index:
+    if isinstance(loop, ast.While) and (not identify or len(body) > 2) and _increment(body[-1]) != index:
         return
     names = [n for n in (seq, index, item, seen, left) if n]
     if len(names) != len(set(names)) or max(map(len, names)) > 40 or not _initialized(fn, loop, seen, left, index):
@@ -117,7 +144,23 @@ def check_window(fn, loop):
             if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == seen:
                 return
 
+    if identify:
+        return True
     line = removal.lineno
+    if early:
+        return dict(
+            pattern="sliding_window", issue="may advance before removing the outgoing value",
+            hints=[f"Which position does {left} refer to when line {line} runs?",
+                   f"For 'abb', which character leaves the window when {left} changes from 0 to 1?"],
+            evidence=dict(line=line, before=f"{seen} = {{'a', 'b'}}", after=f"{seen} = {{'a'}}",
+                          reason=f"If {seq} is 'abb', line {advance.lineno} moves {left} to 1. "
+                                 f"Line {line} then removes 'b', but the window lost 'a'."),
+            trace=[f"Assume {seq} = 'abb' and {left} = 0 before the last character.",
+                   f"Line {shrink.lineno}: 'b' is already in {seen}.",
+                   f"Line {advance.lineno}: {left} becomes 1. Position 0 leaves the window.",
+                   f"Line {line}: {seq}[{left}] is now 'b'. The set still contains 'a'."])
+    if not incoming(arg):
+        return
     value = item or f"{seq}[{index}]"
     return dict(
         pattern="sliding_window", issue="may remove the incoming value while shrinking",

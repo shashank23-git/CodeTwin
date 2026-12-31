@@ -4,6 +4,7 @@ import ast
 from dfs_progress import check_dfs
 from graph_progress import check_frontier
 from dp_rolling import check_rolling
+from dp_series import check_series
 from dp_rows import check_rows, check_seed
 from list_progress import check_list_scan
 from list_reversal import check_reversal
@@ -19,7 +20,7 @@ from window_progress import check_window
 
 
 LOOP_CHECKS = (check_direction, check_search, check_window, check_pointers, check_stack, check_pair_lookup,
-               check_pair_loops, check_rows, check_rolling, check_frontier, check_reversal, check_list_scan)
+               check_pair_loops, check_rows, check_rolling, check_series, check_frontier, check_reversal, check_list_scan)
 LABELS = {"binary_search": "Binary search", "sliding_window": "Sliding window",
           "two_pointers": "Two pointers", "stack": "Stack", "pair_search": "Pair search",
           "recursion": "Recursion", "dynamic_programming": "Dynamic programming",

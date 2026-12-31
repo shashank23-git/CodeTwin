@@ -1,7 +1,7 @@
 import ast
 import unittest
 
-from window_progress import check_window
+from window_progress import check_window, window_approach
 
 
 SAMPLE = """def best(word):
@@ -70,3 +70,28 @@ class WindowTests(unittest.TestCase):
         ):
             with self.subTest(old=old, new=new):
                 self.assertIsNone(check(SAMPLE.replace(old, new)))
+
+
+    def test_advance_before_removal(self):
+        draft = SAMPLE.split("    return")[0].replace("values.remove(ch)\n            start += 1",
+                                                      "start += 1\n            values.remove(word[start])")
+        for source in (draft, draft.replace("remove", "discard")):
+            r = check(source)
+            self.assertEqual(r["issue"], "may advance before removing the outgoing value")
+            self.assertEqual(r["evidence"]["line"], 7)
+            self.assertIn("line 6", r["evidence"]["reason"])
+            self.assertIn("abb", r["trace"][0])
+            self.assertNotIn("passed", r)
+        self.assertIsNone(check(draft.replace("start = 0", "word = sorted(set(word)); start = 0")))
+        for invalid in ("word[start-1]", "other[start]", "word[end]"):
+            self.assertIsNone(check(draft.replace("word[start]", invalid)))
+
+    def test_window_approach_before_add(self):
+        corrected = SAMPLE.replace("remove(ch)", "remove(word[start])")
+        partial = corrected.split("        values.add")[0]
+        for source in (SAMPLE, corrected, partial):
+            fn = ast.parse(source).body[0]
+            self.assertTrue(window_approach(fn, fn.body[2]))
+        self.assertIsNone(check(partial))
+        fn = ast.parse(partial.replace("while ch", "while word[start]")).body[0]
+        self.assertFalse(window_approach(fn, fn.body[2]))

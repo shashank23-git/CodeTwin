@@ -42,7 +42,7 @@ def _setup(fn, loop, pending, seen):
         return queue
 
 
-def _updates(scan, neighbor):
+def _updates(scan, node, neighbor):
     match scan.body:
         case [ast.If(test=test, body=body, orelse=[])]:
             op = ast.NotIn
@@ -52,11 +52,15 @@ def _updates(scan, neighbor):
             return
     match test:
         case ast.Compare(left=ast.Name(id=key), ops=[cmp], comparators=[ast.Name(id=seen)]):
-            if key == neighbor and isinstance(cmp, op) and 1 <= len(body) <= 2:
-                return seen, body
+            if 1 <= len(body) <= 2 and isinstance(cmp, (ast.In, ast.NotIn)):
+                if key == neighbor:
+                    return seen, body, not isinstance(cmp, op)
+                if key == node and isinstance(cmp, op):
+                    # The starting vertex is already in seen.
+                    return seen, body, True
 
 
-def check_frontier(fn, loop):
+def _traversal(fn, loop):
     match loop:
         case ast.While(test=ast.Name(id=pending), body=[
                 ast.Assign(targets=[ast.Name(id=node)], value=ast.Call(
@@ -67,10 +71,10 @@ def check_frontier(fn, loop):
                 return
         case _:
             return
-    update = _updates(scan, neighbor)
+    update = _updates(scan, node, neighbor)
     if not update:
         return
-    seen, body = update
+    seen, body, blocked = update
     setup = _setup(fn, loop, pending, seen)
     if not setup:
         return
@@ -105,7 +109,44 @@ def check_frontier(fn, loop):
                 return
     push, push_line = changes.get("append", (None, None))
     mark, mark_line = changes.get("add", (None, None))
-    if not push or (push == neighbor and mark == neighbor):
+    if not push:
+        return
+    return pattern, names, scan, blocked, push, push_line, mark, mark_line
+
+
+def frontier_approach(fn, loop):
+    """Infer traversal order from removal and insertion in one frontier."""
+    traversal = _traversal(fn, loop)
+    if traversal:
+        return "breadth-first search" if traversal[0] == "bfs" else "depth-first search"
+
+
+def check_frontier(fn, loop):
+    traversal = _traversal(fn, loop)
+    if not traversal:
+        return
+    pattern, names, scan, blocked, push, push_line, mark, mark_line = traversal
+    pending, seen, graph, start, node, neighbor = names
+    if blocked:
+        if push != neighbor or mark not in (None, neighbor):
+            return
+        guard = scan.body[0]
+        line = guard.test.lineno
+        taken = isinstance(guard.body[0], ast.Continue)
+        operator = "in" if isinstance(guard.test.ops[0], ast.In) else "not in"
+        hints = [f"On the edge from 0 to 1, which vertex is already in {seen}?",
+                 f"With {node} = 0 and {neighbor} = 1, can line {push_line} run after the test on line {line}?"]
+        evidence = dict(line=line, before=f"{node} = 0, {neighbor} = 1, {seen} = {{0}}",
+                        after=f"{pending} = [], {seen} = {{0}}",
+                        reason=f"If 1 is the only neighbor of 0, the test is {taken}. "
+                               f"Line {push_line} is skipped and the traversal ends without visiting 1.")
+        trace = [f"Assume {graph} = {{0: [1], 1: []}} and {start} = 0.",
+                 f"Line {loop.body[0].lineno}: remove 0 from {pending}.",
+                 f"Line {scan.lineno}: {neighbor} = 1 is new.",
+                 f"Line {line}: {guard.test.left.id} {operator} {seen} is {taken}. The frontier stays empty."]
+        return dict(pattern=pattern, issue="may skip an unseen neighbor",
+                    hints=hints, evidence=evidence, trace=trace)
+    if push == neighbor and mark == neighbor:
         return
 
     if push == node:

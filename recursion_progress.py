@@ -63,7 +63,10 @@ def _calls(expr, fn, name, receiver):
     return calls
 
 
-def check_recursion(fn, method):
+def _shape(fn, method):
+    """Match one integer guard and an eager self-call, in either order."""
+    if not isinstance(fn, ast.FunctionDef):
+        return
     args = fn.args
     params = args.posonlyargs + args.args
     if (fn.decorator_list or args.kwonlyargs or args.vararg or args.kwarg
@@ -75,17 +78,61 @@ def check_recursion(fn, method):
         return
     body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
     match body:
-        case [ast.If(body=[ast.Return()], orelse=[]) as guard, ast.Return(value=expr)]:
+        case [ast.If(body=[ast.Return()], orelse=[]) as guard, step, *tail]:
+            early = False
+        case [ast.If(body=[ast.Return()], orelse=[step]) as guard]:
+            early, tail = False, []
+        case [step, ast.If(body=[ast.Return()], orelse=[]) as guard, *tail]:
+            early = True
+        case _:
+            return
+    if tail and (len(tail) != 1 or not isinstance(tail[0], ast.Return)):
+        return
+    match step:
+        case ast.Return(value=expr) if not early and not tail:
             pass
-        case [ast.If(body=[ast.Return()], orelse=[ast.Return(value=expr)]) as guard]:
+        case ast.Assign(targets=[ast.Name(id=dest)], value=expr) if dest not in (name, fn.name, receiver):
+            pass
+        case ast.Expr(value=ast.Call() as expr):
             pass
         case _:
             return
     base = _base_case(guard.test, name)
     if base is None:
         return
+    if any(isinstance(n, (ast.Yield, ast.YieldFrom, ast.NamedExpr)) for n in ast.walk(fn)):
+        return
+    calls = _calls(expr, fn, name, receiver)
+    if calls:
+        return name, guard, base, calls, early
+
+
+def recursion_approach(fn, method):
+    return _shape(fn, method) is not None
+
+
+def check_recursion(fn, method):
+    shape = _shape(fn, method)
+    if shape is None:
+        return
+    name, guard, base, calls, early = shape
     start, away = base
-    for line, step in _calls(expr, fn, name, receiver):
+    if early:
+        # Start just inside the base case, even for a strict/reversed guard.
+        start -= away or 1
+        line, step = calls[0]
+        end = start + step
+        return dict(
+            pattern="recursion", issue="may recurse before checking its base case",
+            hints=[f"Which line runs first when {name} is already {start}?",
+                   f"Can line {guard.lineno} stop the call on line {line} before it starts?"],
+            evidence=dict(line=line, before=f"{name} = {start}", after=f"{name} = {end}",
+                          reason=f"The base case on line {guard.lineno} would be true for {start}, "
+                                 "but the next call begins before that check."),
+            trace=[f"Assume {fn.name} starts with {name} = {start}.",
+                   f"Line {line}: the recursive call would receive {name} = {end}.",
+                   f"Line {guard.lineno}: the original call has not yet checked its base case."])
+    for line, step in calls:
         if step and step * away <= 0:
             continue
         end = start + step
