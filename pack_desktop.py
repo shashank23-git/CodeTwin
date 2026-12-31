@@ -9,7 +9,7 @@ OUTPUT = ROOT / "releases" / "CodeTwin-Desktop.zip"
 FILES = (
     "Start-CodeTwin.cmd", "Start-CodeTwin.command",
     "desktop.py", "desktop-backend.js", "desktop-recorder.js", "live-review.js", "exercise-history.js", "impact.js", "repair.js",
-    "npm-project.js", "framework-worker.js",
+    "adaptive-hints.js", "mistake-memory.js", "npm-project.js", "framework-worker.js",
     "recovery-support.js", "node-files.js", "node-worker.js", "node-replay.js",
     "java-files.js", "java-support.js", "java-worker.js", "java-replay.js",
     "source-files.js", "scope-report.js", "source-scope.js",
@@ -19,6 +19,7 @@ FILES = (
     "core.js", "engine.js", "history.js", "worker.js", "bridge.py",
     "replay.py", "runner.py", "scope_review.py", "apply.js", "incidents.js", "patterns.js", "comparison-change.js",
     "example.js", "fixture.json", "exercise.py", "exercise_cases.py", "deviation.py", "search_progress.py",
+    "approach.py", "search_direction.py", "search_witness.py",
     "pattern_review.py", "window_progress.py", "pointer_progress.py", "stack_progress.py",
     "pair_lookup.py", "pair_loops.py",
     "recursion_progress.py", "dp_rows.py", "dp_rolling.py",

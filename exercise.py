@@ -14,6 +14,7 @@ from pathlib import Path
 if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from exercise_cases import CASES, assess
+from approach import recognize_approach
 from deviation import observe_case
 from pattern_review import review_patterns, static_symbol
 
@@ -314,13 +315,75 @@ def snapshot(frame):
     return display(small, 200)
 
 
+def _draft(tree, info, definition):
+    """Review recognizable drafts before loading the submission."""
+    strategy_name = info.get("strategy")
+    task = info.get("detected", info["task"])
+    search = task == "binary_search"
+    # In-place exercises such as Move Zeroes need no return statement.
+    if task == "move_zeroes" or (not strategy_name and not search):
+        return
+    # A search may already return the index on equality, yet have no
+    # fallback for a missing key. Other exercises can return inside a loop.
+    if any(isinstance(stmt, ast.Return) and not (
+            isinstance(stmt.value, ast.Constant) and stmt.value.value is Ellipsis)
+           for stmt in definition.body):
+        return
+    has_return = any(isinstance(node, ast.Return) for node in ast.walk(definition))
+    guarded_exit = any(isinstance(stmt, ast.If) or (isinstance(stmt, ast.While) and stmt.orelse)
+                       for stmt in definition.body)
+    if has_return and (not search or guarded_exit):
+        return
+    finding = review_patterns(tree)
+    if finding and finding["symbol"] == info.get("symbol", definition.name):
+        return {**info, **finding}
+    if strategy_name:
+        return {**info, "category": "no_finding", "symbol": info.get("symbol", definition.name),
+                "message": "Still writing the function. No tests ran. Correctness is unverified."}
+
+
+def _open_branch(text, name):
+    """Inspect a finished branch while its trailing else block is still blank."""
+    if name not in ("patterns", "auto") or text.rstrip().split("\n")[-1].strip() != "else:":
+        return
+    # This temporary syntax tree is only for inspection, never compilation.
+    try:
+        tree = ast.parse(text.rstrip() + " pass")
+    except SyntaxError:
+        return
+    if recognize_approach(tree) != "binary search":
+        return
+    finding = review_patterns(tree)
+    if finding and finding.get("counterexample"):
+        if name == "auto":
+            match = recognize(tree)
+            if isinstance(match, tuple):
+                finding["detected"] = match[0]
+            elif match.get("category") != "pattern_review":
+                return
+        return dict(task=name, strategy="binary search", **finding)
+
+
 def review(text, name, *, on_timeout=None):
+    result = _review(text, name, on_timeout=on_timeout)
+    if (result.get("strategy") and result["category"] in ("no_finding", "unknown")
+            and result.get("symbol")):
+        result["message"] = f"Approach looks like {result['strategy']}. " + result["message"]
+    return result
+
+
+def _review(text, name, *, on_timeout):
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
+        if finding := _open_branch(text, name):
+            return finding
         return dict(task=name, category="syntax",
                     message=f"Complete the syntax on line {e.lineno} before checking.")
     info = {"task": name}
+    strategy_name = recognize_approach(tree)
+    if strategy_name:
+        info["strategy"] = strategy_name
     # This option never falls through to grading, even for a familiar name.
     if name == "patterns":
         finding = review_patterns(tree)
@@ -334,6 +397,8 @@ def review(text, name, *, on_timeout=None):
         if isinstance(match, dict):
             if match.get("category") == "unknown":
                 match["symbol"] = static_symbol(tree)
+                if strategy_name and match["symbol"]:
+                    match["message"] = "No matching exercise tests. Correctness is unverified."
             return {**info, **match}
         name, definition, method = match
         info.update(detected=name, symbol=("Solution." if method else "") + definition.name)
@@ -344,6 +409,8 @@ def review(text, name, *, on_timeout=None):
                         message=f"Define one top-level function named {name}.")
         definition, method = funcs[0], False
 
+    if draft := _draft(tree, info, definition):
+        return draft
     approach = strategy(definition)
     scope = {"__name__": "student"}
     try:

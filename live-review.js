@@ -52,7 +52,10 @@ function projectFeedback(point,result,previous) {
 function exerciseFeedback(result,previous) {
   const {message,task,category,detected,symbol}=result
   const view={...empty,message,task,detected,symbol}
-  if (category==='no_finding') return {...view,status:'ungraded',category}
+  if (result.strategy) view.strategy=result.strategy
+  if (result.counterexample) view.counterexample=result.counterexample
+  if (category==='no_finding' || (category==='unknown' && result.strategy && symbol))
+    return {...view,status:'ungraded',category}
   if (category==='pattern_review') return {...view,status:'advisory',category,pattern:result.pattern,
     hints:result.hints,trace:result.trace,evidence:result.evidence}
   if (result.passed===true) return {...view,status:'passed'}
@@ -67,11 +70,15 @@ function exerciseFeedback(result,previous) {
 
 class LiveReview {
   constructor(makeToken,store) {
-    this.exerciseHistory=new ExerciseHistory()
+    this.newRecording()
     this.makeToken=makeToken
     this.store=store
     this.feedback=null
     this.testNotice=''
+  }
+  newRecording() {
+    this.exerciseHistory=new ExerciseHistory()
+    this.manualHistory=new ExerciseHistory(this.exerciseHistory.memory)
   }
   // Hooks and manual labels can arrive after a run. Decorate the raw
   // feedback at display time so a relabel never executes code again.
@@ -100,6 +107,7 @@ class LiveReview {
   }
   stop() {
     this.exerciseHistory.reset()
+    this.manualHistory.reset()
     this.active?.cancel()
     this.recorder=this.previous=this.point=this.options=this.execute=this.historyHint=undefined
     this.feedback=null
@@ -171,16 +179,13 @@ class LiveReview {
       if (point!==this.point) return
     }
     const previous=this.previous
+    if (!project) result=this.exerciseHistory.review(point,this.options.name,this.options.task,result)
     const feedback=project?projectFeedback(point,result,previous):exerciseFeedback(result,previous)
-    if (!project) {
-      const {name,task}=this.options
-      const trajectory=this.exerciseHistory.observe(point,name,task,result)
-      if (trajectory) {
-        feedback.trajectory=trajectory
-        if (trajectory.kind==='cleared' && result.category==='unknown') {
-          feedback.status='ungraded'
-          feedback.message='No supported pattern issue found. Correctness is unverified.'
-        }
+    if (!project && result.trajectory) {
+      feedback.trajectory=result.trajectory
+      if (result.trajectory.kind==='cleared' && result.category==='unknown' && !result.strategy) {
+        feedback.status='ungraded'
+        feedback.message='No supported pattern issue found. Correctness is unverified.'
       }
     }
     if (project && feedback.status==='failed' && this.historyHint) {
@@ -198,6 +203,7 @@ class LiveReview {
     this.feedback={...this.options,point:point.id,...feedback}
     if (feedback.status!=='incomplete') this.previous={point,result,view:this.feedback}
     else if (!project && result.category!=='syntax') this.previous=undefined
+    return result
   }
   async check(point,token) {
     try {

@@ -152,6 +152,7 @@ async function handle(q){
   if(['start','open','demo','delete'].includes(q.op)){
     need(!session||session.state==='stopped','Stop the current recording first.')
     live.stop()
+    live.newRecording()
     if(q.op==='demo'){
       recorder=root=storage=undefined
       session=require('./example').checkout(require('./fixture.json'),q.kind||'overlap')
@@ -303,9 +304,11 @@ async function handle(q){
     if(q.op==='exercise'){
       need(core.safeName(q.name)&&Object.hasOwn(last.files,q.name),'Select a tracked exercise file.')
       need(exerciseTasks.includes(q.task),'Unsupported exercise.')
-      const r=await run({'student.py':last.files[q.name]},python,active,q.task)
+        const raw=await run({'student.py':last.files[q.name]},python,active,q.task)
       fresh(last)
-      live.accept(last,r,true,q)
+        const r=live.accept(last,raw,true,q) ?? (s.state==='recording'
+          ? live.manualHistory.review(last,q.name,q.task,raw) : raw)
+        if (r.trajectory) r.message+='\n'+r.trajectory.summary
       if (r.detected) {
         const label=r.symbol===r.detected?r.symbol:r.symbol+' ('+r.detected+')'
         r.message='Detected '+label+'\n'+r.message

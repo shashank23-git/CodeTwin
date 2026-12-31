@@ -165,6 +165,21 @@ async function test() {
       assert.deepEqual(skipped.hints,[])
       assert.equal(skipped.streak,0)
     }
+    const draft = sentinel+'def binarySearch(a,t):\n lo,hi=0,len(a)-1\n while lo<=hi:\n'+
+      '  mid=(lo+hi)//2\n  if a[mid]<t: hi=mid-1\n'
+    const warning = await autoResult('advisory',draft)
+    assert.equal(warning.strategy,'binary search')
+    assert.deepEqual(warning.counterexample.values,[1,2])
+    assert.equal(warning.counterexample.target,2)
+    const another = await autoResult('advisory',draft.replace('hi=mid-1','hi=mid'))
+    assert.notEqual(another.hints[0],warning.hints[0])
+    assert.match(another.hints[0],/ascending \[1, 2\]/)
+    assert.equal((await send('exercise',{...exercise,task:'auto'})).hint,another.hints[0])
+    const cleared = await autoResult('ungraded',draft.replace('hi=mid-1','lo=mid+1'))
+    assert.equal(cleared.trajectory.kind,'cleared')
+    const similar = await autoResult('advisory',draft.replace('binarySearch','locate'))
+    assert.match(similar.message,/Earlier in this recording/)
+    assert.deepEqual(executions(),[],'No unfinished search should run')
     const recognized = await autoResult('passed',right)
     assert.equal(recognized.detected,'second_largest')
     assert.equal(recognized.streak,0)

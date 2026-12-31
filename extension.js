@@ -20,7 +20,7 @@ function activate(context) {
     bar.command = 'codetwin.menu';
     bar.tooltip = 'CodeTwin • session controls';
     const views = new Map();
-    const exerciseHistory = new ExerciseHistory();
+    let exerciseHistory = new ExerciseHistory();
     let exerciseSession;
     let session, root, chosen = [], nonce = 0, busy = false;
     const time = ms => Math.floor(ms / 60000) + 'm ' + Math.floor(ms / 1000 % 60) + 's';
@@ -70,7 +70,7 @@ function activate(context) {
             }
         }
         if (session !== exerciseSession || session?.state !== 'recording') {
-            exerciseHistory.reset();
+            exerciseHistory = new ExerciseHistory();
             exerciseSession = session;
         }
     }
@@ -318,11 +318,12 @@ function activate(context) {
             const linked = point?.files[name] === source;
             if (!linked)
                 exerciseHistory.reset();
-            const result = await ui.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: 'Checking exercise' }, async (_, token) => run({ 'student.py': source }, python, token, pick.id));
+            const raw = await ui.withProgress({ location: vscode.ProgressLocation.Notification, cancellable: true, title: 'Checking exercise' }, async (_, token) => run({ 'student.py': source }, python, token, pick.id));
             const current = () => !doc.isClosed && doc.version === version && (!linked || (tracked(doc) && session === recording && recording.segment === point.segment && recording.events.at(-1).files[name] === source));
             if (!current())
                 return ui.showInformationMessage('Exercise changed. Check the latest version again.');
-            const change = linked ? exerciseHistory.observe(point, name, pick.id, result) : undefined;
+            const result = linked ? exerciseHistory.review(point, name, pick.id, raw) : raw;
+            const change = result.trajectory;
             const message = change ? result.message + '\n' + change.summary : result.message;
             output.clear();
             output.appendLine(message);

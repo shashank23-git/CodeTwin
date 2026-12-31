@@ -175,7 +175,9 @@ class GraphReviewTests(unittest.TestCase):
                 folder = Path(temp)
                 with zipfile.ZipFile(root / "releases" / name) as package:
                     self.assertIsNone(package.testzip())
-                    for module in ("dfs_progress.py", "graph_progress.py", "pattern_review.py",
+                    for module in ("approach.py", "search_direction.py", "search_witness.py",
+                                   "exercise-history.js", "adaptive-hints.js", "mistake-memory.js",
+                                   "dfs_progress.py", "graph_progress.py", "pattern_review.py",
                                    "list_progress.py", "list_reversal.py", "tree_progress.py"):
                         self.assertEqual(package.read(prefix + module).decode().splitlines(),
                                          (root / module).read_text(encoding="utf8").splitlines())
