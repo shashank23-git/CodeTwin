@@ -8,6 +8,10 @@ const pair='reusing one index for both positions'
 const lost='dropping the target from the search interval'
 const stalled='leaving the search bounds unchanged'
 const warnings=new Map([
+  ['sliding_window/may advance before removing the outgoing value','moving the left edge before removing the outgoing value'],
+  ['recursion/may recurse before checking its base case','calling the function before checking the base case'],
+  ['dynamic_programming/may read the final cell as a previous term','reading a previous term through a negative index'],
+  ['dynamic_programming/may write past the end of the table','writing beyond the allocated table'],
   ['pair_search/may reuse one index',pair],
   ['binary_search/may discard the target on ascending data',lost],
   ['binary_search/may stall',stalled],
@@ -28,6 +32,7 @@ const warnings=new Map([
   ['dfs/may revisit a node before marking it','visiting a node again before marking it']
 ])
 for (const pattern of ['bfs','dfs']) {
+  warnings.set(pattern+'/may skip an unseen neighbor','skipping an unseen neighbor at the visited check')
   warnings.set(pattern+'/may put the current node back','exploring the current node again')
   warnings.set(pattern+'/may visit the same neighbor twice','marking the wrong node on discovery')
   warnings.set(pattern+'/may keep revisiting a cycle','leaving a cycle unmarked')

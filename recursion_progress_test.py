@@ -2,7 +2,7 @@
 import ast
 import unittest
 
-from recursion_progress import check_recursion
+from recursion_progress import check_recursion, recursion_approach
 
 
 def check(expr, condition="n <= 1", name="count"):
@@ -66,3 +66,32 @@ class RecursionTests(unittest.TestCase):
             "@wrapper\ndef f(n):\n if n <= 1: return 1\n return f(n)",
         ):
             self.assertIsNone(check_recursion(ast.parse(source).body[0], False))
+
+
+    def test_call_before_base_in_draft_and_corrected_order(self):
+        call = ' previous = count(n-1)\n'
+        guard = ' if n <= 1: return 1\n'
+        fn = ast.parse('def count(n):\n' + call + guard).body[0]
+        self.assertTrue(recursion_approach(fn, False))
+        r = check_recursion(fn, False)
+        self.assertEqual(r['issue'], 'may recurse before checking its base case')
+        self.assertEqual(r['evidence']['line'], 2)
+        self.assertEqual(r['evidence']['before'], 'n = 1')
+        self.assertEqual(r['evidence']['after'], 'n = 0')
+        self.assertEqual(len(set(r['hints'])), 2)
+        self.assertTrue(all(q.endswith('?') for q in r['hints']))
+        for tail in ('', ' return n * previous'):
+            fixed = ast.parse('def count(n):\n' + guard + call + tail).body[0]
+            self.assertTrue(recursion_approach(fixed, False))
+            self.assertIsNone(check_recursion(fixed, False))
+
+    def test_call_before_reversed_guard_and_ambiguous_calls(self):
+        src = 'class Solution:\n def step(self,i):\n  self.step(i+1)\n  if 4 < i: return i'
+        method = ast.parse(src).body[0].body[0]
+        self.assertTrue(recursion_approach(method, True))
+        self.assertEqual(check_recursion(method, True)['evidence']['before'], 'i = 5')
+        for expr in ('other(n)', 'False and f(n)', 'lambda: f(n)', 'wrapper(f(n))',
+                     'f(n) if n else 0', 'f(n, 2)', 'f(n+x)'):
+            fn = ast.parse(f'def f(n):\n tmp = {expr}\n if n == 0: return 1').body[0]
+            self.assertFalse(recursion_approach(fn, False))
+            self.assertIsNone(check_recursion(fn, False))

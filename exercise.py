@@ -332,7 +332,19 @@ def _draft(tree, info, definition):
     has_return = any(isinstance(node, ast.Return) for node in ast.walk(definition))
     guarded_exit = any(isinstance(stmt, ast.If) or (isinstance(stmt, ast.While) and stmt.orelse)
                        for stmt in definition.body)
-    if has_return and (not search or guarded_exit):
+    # A base-case return or an empty-input guard alone is not a completed
+    # recurrence or window. Keep grading if the main computation returns.
+    partial = False
+    if strategy_name == "recursion":
+        partial = any(isinstance(stmt, (ast.Expr, ast.Assign)) and
+                      any(isinstance(node, ast.Call) for node in ast.walk(stmt))
+                      for stmt in definition.body)
+    elif strategy_name in {"sliding window", "dynamic programming",
+                           "breadth-first search", "depth-first search"}:
+        loop = next(stmt for stmt in definition.body if isinstance(stmt, (ast.For, ast.While)))
+        partial = (loop is definition.body[-1] and not
+                   any(isinstance(node, ast.Return) for node in ast.walk(loop)))
+    if has_return and not partial and (not search or guarded_exit):
         return
     finding = review_patterns(tree)
     if finding and finding["symbol"] == info.get("symbol", definition.name):

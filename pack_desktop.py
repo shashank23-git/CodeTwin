@@ -22,7 +22,7 @@ FILES = (
     "approach.py", "search_direction.py", "search_witness.py",
     "pattern_review.py", "window_progress.py", "pointer_progress.py", "stack_progress.py",
     "pair_lookup.py", "pair_loops.py",
-    "recursion_progress.py", "dp_rows.py", "dp_rolling.py",
+    "recursion_progress.py", "dp_rows.py", "dp_rolling.py", "dp_series.py",
     "graph_progress.py", "dfs_progress.py",
     "tree_progress.py", "list_progress.py", "list_reversal.py",
     "demo/checkout.py",

@@ -38,6 +38,42 @@ NESTED = """def traverse(graph, start):
 
 
 class GraphReviewTests(unittest.TestCase):
+    def test_partial_traversals_and_blocked_first_edge(self):
+        for sample, pattern, approach in ((WALK, "bfs", "breadth-first search"),
+                                           (FIFO, "bfs", "breadth-first search"),
+                                           (STACK, "dfs", "depth-first search")):
+            draft = sample.split("    return seen")[0]
+            clean = review(draft, "patterns")
+            self.assertEqual(clean["strategy"], approach)
+            self.assertEqual(clean["category"], "no_finding")
+            for guard, taken in (("u not in seen", False), ("v in seen", False),
+                                 ("u in seen", True), ("v not in seen", True)):
+                with self.subTest(pattern=pattern, guard=guard):
+                    if taken:
+                        source = (draft.split("if v not in seen:")[0] + f"if {guard}: continue\n"
+                                  "            seen.add(v)\n            q.append(v)\n")
+                    else:
+                        source = draft.replace("if v not in seen:", f"if {guard}:")
+                    for mode in ("patterns", "auto"):
+                        r = review(source, mode)
+                        self.assertEqual(r["strategy"], approach)
+                        self.assertEqual(r["pattern"], pattern)
+                        self.assertEqual(r["issue"], "may skip an unseen neighbor")
+                        self.assertEqual(r["evidence"]["line"], 9)
+                        self.assertEqual(r["evidence"]["after"], "q = [], seen = {0}")
+                        self.assertIn(f"{guard} is {taken}", r["trace"][-1])
+                        self.assertEqual(len(set(r["hints"])), 2)
+                        self.assertNotIn("passed", r)
+
+    def test_uncertain_graph_guards_are_ignored(self):
+        bad = WALK.replace("if v not in seen:", "if u not in seen:")
+        for old, new in (("u not in seen", "u not in seen or v not in seen"),
+                         ("u not in seen", "v in other"), ("{start}", "set()"),
+                         ("q.append(v)", "emit(v)"), ("q.popleft()", "q.pop(-1)")):
+            result = review(bad.replace(old, new), "patterns")
+            self.assertNotIn(result.get("strategy"), ("breadth-first search", "depth-first search"))
+            self.assertEqual(result["category"], "no_finding")
+
     def test_warning_follows_the_wrong_update(self):
         for source, mode, pattern, line in (
             (WALK.replace("q.append(v)", "q.append(u)"), "auto", "bfs", 11),
@@ -178,6 +214,7 @@ class GraphReviewTests(unittest.TestCase):
                     for module in ("approach.py", "search_direction.py", "search_witness.py",
                                    "exercise-history.js", "adaptive-hints.js", "mistake-memory.js",
                                    "dfs_progress.py", "graph_progress.py", "pattern_review.py",
+                                   "window_progress.py", "recursion_progress.py", "dp_series.py",
                                    "list_progress.py", "list_reversal.py", "tree_progress.py"):
                         self.assertEqual(package.read(prefix + module).decode().splitlines(),
                                          (root / module).read_text(encoding="utf8").splitlines())

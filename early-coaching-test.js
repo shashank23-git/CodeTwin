@@ -46,6 +46,37 @@ async function check() {
   assert.equal(switched.trajectory.kind,'approach')
   assert.match(switched.trajectory.summary,/nested loops to dictionary lookup/)
   assert.doesNotMatch(switched.trajectory.summary,/passed|failed/i)
+  // The same four families should reach real live feedback without loading
+  // the unfinished module, including a switch between graph traversals.
+  const sentinel='raise AssertionError("unfinished code ran")\n'
+  const window=sentinel+'def lengthOfLongestSubstring(s):\n left=0\n seen=set()\n for x in s:\n'+
+    '  while x in seen:\n   left+=1\n   seen.remove(s[left])\n  seen.add(x)'
+  const series=sentinel+'def ways(n):\n t=[0]*(n+1)\n t[0],t[1]=0,1\n'+
+    ' for i in range(1,n+1):\n  t[i]=t[i-1]+t[i-2]'
+  const recursion=sentinel+'def count(n):\n prev=count(n-1)\n if n<=1: return 1'
+  const graph=sentinel+'def walk(g,start):\n seen={start}\n q=[start]\n while q:\n'+
+    '  u=q.pop(0)\n  for v in g[u]:\n   if u not in seen:\n    seen.add(v)\n    q.append(v)'
+  for (const [source,strategy,fix] of [
+    [window,'sliding window',window.replace('left+=1\n   seen.remove(s[left])','seen.remove(s[left])\n   left+=1')],
+    [series,'dynamic programming',series.replace('range(1','range(2')],
+    [recursion,'recursion',sentinel+'def count(n):\n if n<=1: return 1\n prev=count(n-1)'],
+    [graph,'breadth-first search',graph.replace('if u not','if v not')]
+  ]) {
+    const notice=await save(source)
+    assert.equal(notice.status,'advisory')
+    assert.equal(notice.strategy,strategy)
+    assert.equal(notice.hints.length,2)
+    const retry=await save(source.replace('):\n','):\n\n'))
+    assert.notEqual(retry.hints[0],notice.hints[0])
+    const corrected=await save(fix)
+    assert.equal(corrected.status,'ungraded')
+    assert.equal(corrected.trajectory.kind,'cleared')
+    assert.deepEqual(corrected.trace,[])
+  }
+  const stack=graph.replace('pop(0)','pop()').replace('if u not','if v not')
+  assert.match((await save(stack)).trajectory.summary,/breadth-first search to depth-first search/)
+  const again=await save(stack.replace('walk','traverse').replace('if v not','if u not'))
+  assert.match(again.message,/Earlier in this recording/)
   live.stop()
   assert.doesNotMatch(JSON.stringify(recorder.session),/counterexample|trajectory|Earlier in this recording/)
 

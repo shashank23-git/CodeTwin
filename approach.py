@@ -1,7 +1,11 @@
 """Conservative structural labels for one unfinished or completed submission."""
 import ast
 
+from dp_series import series_shape
+from graph_progress import frontier_approach
+from recursion_progress import recursion_approach
 from search_progress import _midpoint
+from window_progress import window_approach
 
 
 def _binary(loop):
@@ -66,16 +70,24 @@ def recognize_approach(tree):
     functions = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and node.name == "Solution":
-            functions.extend(item for item in node.body if isinstance(item, ast.FunctionDef))
+            functions.extend((item, True) for item in node.body if isinstance(item, ast.FunctionDef))
         elif isinstance(node, ast.FunctionDef):
-            functions.append(node)
+            functions.append((node, False))
     if len(functions) != 1:
         return
-    fn = functions[0]
+    fn, method = functions[0]
     loops = [stmt for stmt in fn.body if isinstance(stmt, (ast.While, ast.For))]
+    if not loops and recursion_approach(fn, method):
+        return "recursion"
     if len(loops) != 1:
         return
     loop = loops[0]
+    if window_approach(fn, loop):
+        return "sliding window"
+    if order := frontier_approach(fn, loop):
+        return order
+    if series_shape(fn, loop):
+        return "dynamic programming"
     if isinstance(loop, ast.While) and _binary(loop):
         return "binary search"
     nested = any(isinstance(node, (ast.For, ast.While)) for node in loop.body)
