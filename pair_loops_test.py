@@ -20,6 +20,15 @@ def check(source):
 
 
 class PairLoopTests(unittest.TestCase):
+    def test_enumerated_value_matches_only_the_outer_position(self):
+        source = SAMPLE.replace("a in range(len(items))", "a, value in enumerate(items)").replace("items[a]", "value")
+        self.assertEqual(check(source)["evidence"]["line"], 3)
+        for old, new in (("range(a,", "range(a+1,"), ("enumerate(items)", "enumerate(items, 1)"),
+                         ("items, goal", "items, goal, enumerate"), ("a, value", "a, goal"),
+                         ("value + items[b]", "value + items[a]"), ("a, value", "a, b")):
+            with self.subTest(new=new):
+                self.assertIsNone(check(source.replace(old, new)))
+
     def test_example(self):
         r = check(SAMPLE)
         self.assertEqual(r["pattern"], "pair_search")

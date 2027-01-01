@@ -38,6 +38,13 @@ NESTED = """def traverse(graph, start):
 
 
 class GraphReviewTests(unittest.TestCase):
+    def test_import_before_queue_setup(self):
+        source = WALK.replace("v not in seen", "u not in seen").replace(
+            "    seen =", "    from collections import deque\n    seen =")
+        self.assertEqual(review(source, "patterns")["pattern"], "bfs")
+        other = source.replace("    from collections import deque", "    from custom import deque")
+        self.assertEqual(review(other, "patterns")["category"], "no_finding")
+
     def test_partial_traversals_and_blocked_first_edge(self):
         for sample, pattern, approach in ((WALK, "bfs", "breadth-first search"),
                                            (FIFO, "bfs", "breadth-first search"),

@@ -52,6 +52,11 @@ def _lookup(expr, table):
                 return key
 
 
+def _difference(expr, total, goal):
+    return (isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Sub)
+            and _name(expr.left, total) and _name(expr.right, goal))
+
+
 def inspect_prefix(fn, method):
     """Identify a running sum and a count of earlier prefixes differing by k."""
     args = fn.args
@@ -81,13 +86,25 @@ def inspect_prefix(fn, method):
                 return
         case _:
             return
+    # A membership test and its guarded subscript must refer to exactly
+    # the same difference and dictionary. Extra guards can exclude k = 0.
+    probe_line = read.lineno
+    guarded = isinstance(read, ast.If)
+    if guarded:
+        match read:
+            case ast.If(test=ast.Compare(left=diff, ops=[ast.In()], comparators=[table]),
+                        body=[increment], orelse=[]) if _name(table, freq) and _difference(diff, total, goal):
+                read = increment
+            case _:
+                return
     match read:
         case ast.AugAssign(target=ast.Name(id=count), op=ast.Add(), value=lookup):
-            match _lookup(lookup, freq):
-                case ast.BinOp(left=a, op=ast.Sub(), right=b) if _name(a, total) and _name(b, goal):
-                    pass
-                case _:
-                    return
+            if guarded and isinstance(lookup, ast.Subscript) and _name(lookup.value, freq):
+                difference = lookup.slice
+            else:
+                difference = _lookup(lookup, freq)
+            if not _difference(difference, total, goal):
+                return
         case _:
             return
     names = [p.arg for p in params] + [x, total, freq, count]
@@ -108,7 +125,7 @@ def inspect_prefix(fn, method):
         trace = [f"Assume {seq} = [1] and {goal} = 0.", f"Line {step.lineno}: {total} becomes 1.",
                  f"Line {line}: {after}.", f"Line {read.lineno}: {count} rises to 1, but [1] sums to 1."]
     elif not seeded:
-        line = read.lineno
+        line = probe_line
         issue = "may miss a subarray starting at index zero"
         hints = ["What is the running sum before the first element?",
                  f"If {seq} is [1] and {goal} is 1, how many earlier prefixes match on line {line}?"]

@@ -57,3 +57,36 @@ class GreedyTests(unittest.TestCase):
                          ("nums", "range"), ("i + x", "i + x\n        if reach>=len(nums)-1: return True")):
             with self.subTest(change=new):
                 self.assertIsNone(inspect(SAMPLE.replace(old, new)))
+
+    def test_guard_rejects_first_index_even_with_correct_update(self):
+        for condition in ("i >= reach", "reach <= i"):
+            source = SAMPLE.replace("i > reach", condition).replace("i + x", "max(i + x, reach)")
+            warning = inspect(source)[1]
+            self.assertEqual(warning["evidence"]["line"], 4)
+            self.assertIn("both sides are 0", warning["trace"][-1])
+            self.assertIsNone(inspect(source.replace("return True", "return reach")))
+
+    def test_bound_updates_need_a_complete_reachability_scan(self):
+        for expr, example, before in (("min(x + i, reach)", "[1, 0]", "reach = 0"),
+                                      ("max(reach, nums[i])", "[1, 1, 0]", "reach = 1")):
+            source = SAMPLE.replace("i + x", expr)
+            warning = inspect(source)[1]
+            self.assertEqual(warning["evidence"]["line"], 5)
+            self.assertEqual(warning["evidence"]["before"], before)
+            self.assertIn(example, warning["trace"][0])
+            self.assertTrue(all(q.endswith("?") for q in warning["hints"]))
+            self.assertIsNone(inspect(source.replace("return True", "return False")))
+        for expr in ("max(reach, nums[i+1])", "min(x, reach)", "max(reach, other[i])",
+                     "min(reach, i + x, 9)", "max(reach, x, key=abs)"):
+            self.assertIsNone(inspect(SAMPLE.replace("i + x", expr)))
+        self.assertIsNone(inspect(SAMPLE.replace("i + x", "min(reach, i + x)").replace("reach", "min")))
+
+    def test_early_success_does_not_hide_shorter_jump(self):
+        source = SAMPLE.replace("    return True", "        if reach >= len(nums) - 1: return True\n    return False")
+        warning = inspect(source)[1]
+        self.assertIn("[2, 0, 1, 0]", warning["trace"][0])
+        self.assertIn("final index 3", warning["trace"][2])
+        self.assertEqual(inspect(source.replace("i + x", "max(reach, i + x)")), ("greedy", None))
+        for old, new in (("len(nums)", "len(other)"), ("- 1", "- True"), (">=", "<="),
+                         ("return True", "return False"), ("reach >=", "i >=")):
+            self.assertIsNone(inspect(source.replace(old, new)))

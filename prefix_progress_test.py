@@ -15,6 +15,8 @@ DRAFT = """def subarraySum(nums, k):
 """
 FIXED = DRAFT.replace("        seen[total] = seen.get(total, 0) + 1\n", "") + (
     "        seen[total] = seen.get(total, 0) + 1\n")
+GUARDED = "if total - k in seen:\n            count += seen[total - k]"
+DIRECT = "count += seen.get(total - k, 0)"
 
 
 def check(src):
@@ -24,6 +26,31 @@ def check(src):
 
 
 class PrefixTests(unittest.TestCase):
+    def test_guarded_lookup_traces_only_reached_lines(self):
+        bad = DRAFT.replace(DIRECT, GUARDED)
+        r = check(bad)[1]
+        self.assertEqual(r["evidence"]["line"], 7)
+        self.assertIn("Line 9: count rises", r["trace"][-1])
+        good = FIXED.replace(DIRECT, GUARDED)
+        self.assertEqual(check(good), ("prefix sums", None))
+        guarded_get = GUARDED.replace("count += seen[total - k]", DIRECT)
+        self.assertEqual(check(FIXED.replace(DIRECT, guarded_get)), ("prefix sums", None))
+        missing = check(good.replace("{0: 1}", "{}"))[1]
+        self.assertEqual(missing["evidence"]["line"], 7)
+        self.assertIn("Line 7: key", missing["trace"][-1])
+
+    def test_guard_must_match_lookup_and_allow_zero_target(self):
+        for variant in ("count += seen[total - k]",
+                        GUARDED.replace("if total", "if k and total"),
+                        GUARDED.replace("in seen:", "in other:"),
+                        GUARDED.replace("in seen:", "not in seen:"),
+                        GUARDED.replace("if total - k", "if total + k"),
+                        GUARDED.replace("seen[total - k]", "seen[total]"),
+                        GUARDED.replace("seen[total - k]", "other[total - k]"),
+                        GUARDED + "\n        else:\n            count += 1"):
+            with self.subTest(variant=variant):
+                self.assertIsNone(check(DRAFT.replace(DIRECT, variant)))
+
     def test_counting_current_prefix_before_lookup(self):
         strategy, finding = check(DRAFT)
         self.assertEqual(strategy, "prefix sums")

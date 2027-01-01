@@ -21,6 +21,20 @@ def inspect(source):
 
 
 class HeapTests(unittest.TestCase):
+    def test_explicit_alias_only(self):
+        src = SAMPLE.replace("    h = []", "    import heapq as pq\n    h = []").replace("heapq.", "pq.")
+        self.assertEqual(inspect(src)[1]["evidence"]["line"], 7)
+        self.assertIsNone(inspect(src.replace("import heapq", "import custom")))
+        self.assertIsNone(inspect(src.replace("pq.", "other.")))
+        self.assertIsNone(inspect(src.replace("pq", "len")))
+
+    def test_removal_at_capacity_requires_an_unconditional_read(self):
+        for guard in ("len(h) >= k", "k <= len(h)"):
+            src = SAMPLE.replace("len(h) > k", guard).replace("h.pop()", "heapq.heappop(h)")
+            self.assertIn("IndexError", inspect(src)[1]["trace"][-1])
+            self.assertIsNone(inspect(src.split("    return")[0]))
+            self.assertIsNone(inspect(src.replace("return h[0]", "return h[0] if h else None")))
+
     def test_partial_and_complete(self):
         for source in (SAMPLE, SAMPLE.split("    return")[0],
                        SAMPLE.replace("len(h) > k", "k < len(h)").replace("heapq.", "")):

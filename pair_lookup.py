@@ -77,6 +77,12 @@ def check_pair_lookup(fn, loop):
         case ast.If(test=ast.Compare(left=expr, ops=[ast.In()], comparators=[ast.Name(id=source)]),
                     body=[ast.Return(value=ast.List(elts=pair) | ast.Tuple(elts=pair))]) if source == table:
             looked_up = key(expr)
+        case ast.If(test=ast.Compare(left=ast.Call(func=ast.Attribute(value=ast.Name(id=source),
+                        attr="get"), args=[expr], keywords=[]), ops=[ast.IsNot()],
+                        comparators=[ast.Constant(value=None)]),
+                    body=[ast.Return(value=ast.List(elts=pair) | ast.Tuple(elts=pair))]) if source == table:
+            # A stored zero index passes this test, unlike a truthiness check.
+            looked_up = key(expr)
         case _:
             return
     if not looked_up or looked_up == stored or len(pair) != 2:

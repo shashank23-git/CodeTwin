@@ -2,28 +2,32 @@
 import ast
 
 
-def _heap_call(expr, operation, *names):
+def _heap_call(expr, module, operation, *names):
     match expr:
-        case ast.Call(func=ast.Name(id=op), args=args, keywords=[]) | ast.Call(
-                func=ast.Attribute(value=ast.Name(id="heapq"), attr=op), args=args, keywords=[]):
-            return (op == operation and len(args) == len(names) and
-                    all(isinstance(arg, ast.Name) and arg.id == name for arg, name in zip(args, names)))
-    return False
+        case ast.Call(func=ast.Name(id=op), args=args, keywords=[]) if module is None:
+            pass
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=owner), attr=op),
+                      args=args, keywords=[]) if owner == (module or "heapq"):
+            pass
+        case _:
+            return False
+    return (op == operation and len(args) == len(names) and
+            all(isinstance(arg, ast.Name) and arg.id == name for arg, name in zip(args, names)))
 
 
-def _over_limit(test, heap, limit):
+def _size_guard(test, heap, limit):
     match test:
         case ast.Compare(left=size, ops=[op], comparators=[bound]):
-            if isinstance(op, ast.Lt):
+            if isinstance(op, (ast.Lt, ast.LtE)):
                 size, bound = bound, size
-            elif not isinstance(op, ast.Gt):
-                return False
-            return (isinstance(bound, ast.Name) and bound.id == limit
+            elif not isinstance(op, (ast.Gt, ast.GtE)):
+                return
+            if (isinstance(bound, ast.Name) and bound.id == limit
                     and isinstance(size, ast.Call) and not size.keywords
                     and isinstance(size.func, ast.Name) and size.func.id == "len"
                     and len(size.args) == 1 and isinstance(size.args[0], ast.Name)
-                    and size.args[0].id == heap)
-    return False
+                    and size.args[0].id == heap):
+                return "inclusive" if isinstance(op, (ast.LtE, ast.GtE)) else "strict"
 
 
 def inspect_heap(fn, method):
@@ -34,8 +38,12 @@ def inspect_heap(fn, method):
         return
     seq, limit = params[-2].arg, params[-1].arg
     body = fn.body[int(ast.get_docstring(fn) is not None):]
+    module = None
     match body:
-        case [ast.Import(names=[ast.alias(name="heapq", asname=None)]), *rest]:
+        case [ast.Import(names=[ast.alias(name="heapq", asname=alias)]), *rest]:
+            module = alias or "heapq"
+            if module == "len":
+                return
             body = rest
         case [ast.ImportFrom(module="heapq", level=0, names=imports), *rest]:
             if all(i.name in ("heappush", "heappop") and not i.asname for i in imports):
@@ -46,14 +54,14 @@ def inspect_heap(fn, method):
               ast.For(target=ast.Name(id=item), iter=ast.Name(id=source), orelse=[],
                       body=[ast.Expr(value=push), ast.If(test=test, orelse=[],
                                                         body=[ast.Expr(value=pop)])]), *tail]:
-            if source != seq or not _heap_call(push, "heappush", heap, item):
+            if source != seq or not _heap_call(push, module, "heappush", heap, item):
                 return
         case _:
             return
     names = [p.arg for p in params] + [heap, item]
-    if (len(set(names)) != len(names) or max(map(len, names)) > 40
-            or set(names) & {"heapq", "heappop", "heappush", "len"}
-            or not _over_limit(test, heap, limit)):
+    guard = _size_guard(test, heap, limit)
+    if (not guard or len(set(names)) != len(names) or max(map(len, names)) > 40
+            or set(names) & {"heapq", "heappop", "heappush", "len", module}):
         return
     match tail:
         case []:
@@ -61,11 +69,27 @@ def inspect_heap(fn, method):
         case [ast.Return(value=ast.Subscript(value=ast.Name(id=h), slice=ast.Constant(value=idx)))]:
             if h != heap or type(idx) is not int or idx != 0:
                 return
-        case [ast.Return(value=expr)] if _heap_call(expr, "heappop", heap):
+        case [ast.Return(value=expr)] if _heap_call(expr, module, "heappop", heap):
             pass
         case _:
             return
-    if _heap_call(pop, "heappop", heap):
+    removes_min = _heap_call(pop, module, "heappop", heap)
+    if guard == "inclusive":
+        if not removes_min or not tail:
+            return
+        line = test.lineno
+        return "heap", dict(
+            pattern="heap", issue="may empty the heap before reading the answer",
+            hints=[f"What happens on the first push when {limit} is 1?",
+                   f"After the removal on line {pop.lineno}, what remains for line {tail[0].lineno}?"],
+            evidence=dict(line=line, before=f"{heap} = [5]", after=f"{heap} = []",
+                          reason="The guard permits removal at equality. With a limit of one, "
+                                 "the final read requires an item from an empty heap."),
+            trace=[f"Assume {seq} = [5] and {limit} = 1.",
+                   f"Line {push.lineno}: {heap} becomes [5].",
+                   f"Line {line}: the size equals the limit, so line {pop.lineno} removes 5.",
+                   f"Line {tail[0].lineno}: reading the empty heap would raise IndexError."])
+    if removes_min:
         return "heap", None
     match pop:
         case ast.Call(func=ast.Attribute(value=ast.Name(id=h), attr="pop"), args=[], keywords=[]) if h == heap:

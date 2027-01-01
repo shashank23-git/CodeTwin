@@ -33,6 +33,14 @@ class Solution:
 
 
 class StructureReviewTests(unittest.TestCase):
+    def test_guard_checks_the_pointer_that_advances_twice(self):
+        for condition in ("slow and slow.next", "slow is not None and slow.next is not None"):
+            source = SCAN.replace("fast and fast.next", condition)
+            result = review(source, "patterns")
+            self.assertEqual(result["evidence"]["line"], 6)
+            self.assertIn("fast = C", result["evidence"]["before"])
+        self.assertEqual(review(SCAN, "patterns")["category"], "no_finding")
+
     def test_ungraded_evidence_and_corrected_saves(self):
         for text, old, new, pattern, line in (
             (REVERSE, "curr = curr.next", "curr = saved", "linked_list", 7),

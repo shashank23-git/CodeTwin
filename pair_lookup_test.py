@@ -21,6 +21,15 @@ def check(source):
 
 
 class PairLookupTests(unittest.TestCase):
+    def test_zero_index_is_present_but_falsy(self):
+        test = "at.get(need) is not None"
+        src = EXAMPLE.replace("need in at", test)
+        self.assertEqual(check(src)["evidence"]["line"], 5)
+        for condition in ("at.get(need)", "at.get(need) is None", "other.get(need) is not None",
+                          "at.get(price) is not None", "at.get(need) is not None and at[need] != pos"):
+            with self.subTest(condition=condition):
+                self.assertIsNone(check(src.replace(test, condition)))
+
     def test_write_and_read_lines_are_distinct(self):
         r = check(EXAMPLE)
         self.assertEqual(r["pattern"], "pair_search")
