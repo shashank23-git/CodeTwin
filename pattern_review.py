@@ -18,6 +18,7 @@ from pair_loops import check_pair_loops
 from pointer_progress import check_pointers
 from recursion_progress import check_recursion
 from search_progress import check_search
+from search_paths import check_paths
 from search_direction import check_direction
 from stack_progress import check_stack
 from tree_progress import check_tree
@@ -90,6 +91,8 @@ def review_patterns(tree):
             finding = check(fn, loop)
             if finding:
                 break
+        if not finding:
+            finding = check_paths(fn, method, loop)
     if not finding:
         return
     symbol = ("Solution." if method else "") + fn.name[:64]

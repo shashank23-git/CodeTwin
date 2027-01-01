@@ -260,11 +260,13 @@ def check():
             evidence = ui.current['live']['evidence']
             assert evidence['line']==7 and evidence['before'] not in ui.live_text.get('1.0','end')
             # One-time feedback should expose both questions in order, independently of live hints.
-            result = dict(message='Failed case', hint=first, hints=[first, second], trace=['line 7'])
+            result = dict(message='Failed case', hint=first, hints=[first, second], trace=['line 7'],
+                          logicPath=['Line 6 sets second'])
             with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, False, False]):
                 ui.result('exercise',dict(result, evidence=evidence))
                 assert first in ui.body.get('1.0','end') and second not in ui.body.get('1.0','end')
                 assert evidence['before'] not in ui.body.get('1.0','end')
+                assert result['logicPath'][0] not in ui.body.get('1.0','end')
             with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, True, True]):
                 ui.result('exercise',result)
                 shown = ui.body.get('1.0','end')
@@ -274,6 +276,7 @@ def check():
                 shown = ui.body.get('1.0','end')
                 assert shown.index(evidence['before'])<shown.index(evidence['after'])<shown.rindex('line 7')
                 assert 'State change' in shown
+                assert shown.index('Observed logic path') < shown.index(result['logicPath'][0]) < shown.index('Variable trace')
             with patch.object(desktop.messagebox, 'askyesno', side_effect=[True, False, True]):
                 repeated = dict(line=4, before='left = 1', after='left = 1', reason='The bound repeats.')
                 ui.result('exercise',dict(result, evidence=repeated))

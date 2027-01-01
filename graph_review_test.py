@@ -261,6 +261,7 @@ class GraphReviewTests(unittest.TestCase):
                     for module in ("approach.py", "search_direction.py", "search_witness.py",
                                    "exercise-history.js", "adaptive-hints.js", "mistake-memory.js",
                                    "dfs_progress.py", "graph_progress.py", "pattern_review.py",
+                                   "flow_index.py", "logic_path.py", "path_model.py", "search_paths.py",
                                    "window_progress.py", "recursion_progress.py", "dp_series.py",
                                    "backtrack_progress.py", "deque_progress.py", "greedy_progress.py",
                                    "heap_progress.py", "prefix_progress.py",
