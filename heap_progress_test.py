@@ -21,6 +21,12 @@ def inspect(source):
 
 
 class HeapTests(unittest.TestCase):
+    def test_heap_tail_after_standard_eviction(self):
+        source = SAMPLE.replace("h.pop()", "heapq.heappop(h)").replace("return h[0]", "return h[-1]")
+        self.assertEqual(inspect(source)[1]["evidence"]["before"], "h = [2, 3]")
+        for expr in ("h[-2]", "other[-1]", "sorted(h)[-1]"):
+            self.assertIsNone(inspect(source.replace("h[-1]", expr)))
+
     def test_explicit_alias_only(self):
         src = SAMPLE.replace("    h = []", "    import heapq as pq\n    h = []").replace("heapq.", "pq.")
         self.assertEqual(inspect(src)[1]["evidence"]["line"], 7)

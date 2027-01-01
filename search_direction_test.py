@@ -14,6 +14,17 @@ def check(body, setup="lo, hi = 0, len(nums)-1", guard="lo <= hi", mid="(lo+hi)/
 
 
 class DirectionTests(unittest.TestCase):
+    def test_descending_repeated_bound_uses_descending_witness(self):
+        branch = "if nums[m] < key: lo=m+1\n        else: lo=m+1"
+        result = check(branch, name="searchDescending")
+        example = result["counterexample"]
+        self.assertEqual(example["values"], [3, 2, 1])
+        self.assertEqual(example["target"], 3)
+        self.assertIn("left half", result["hints"][1])
+        self.assertIn("descending", result["trace"][0])
+        self.assertIsNone(check(branch.replace("lo=m+1", "hi=m-1", 1), name="searchDescending"))
+        self.assertIsNone(check(branch, name="rotatedDescending"))
+
     def test_first_branch_without_return_or_else(self):
         for condition in ("nums[m] < key", "key > nums[m]", "nums[m] <= key"):
             with self.subTest(condition=condition):

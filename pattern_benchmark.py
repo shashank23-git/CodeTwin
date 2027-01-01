@@ -32,9 +32,16 @@ def as_method(source):
     return "class Solution:\n" + indent(ast.unparse(fn), "    ")
 
 
-def cases():
-    groups = (benchmark_loops, benchmark_new, benchmark_numeric, benchmark_structures)
-    for pattern, name, good, bad in chain.from_iterable(group.pairs() for group in groups):
+def cases(holdout=False):
+    if holdout:
+        import holdout_advanced
+        import holdout_loops
+        import holdout_structures
+        groups = (holdout_loops, holdout_advanced, holdout_structures)
+    else:
+        groups = (benchmark_loops, benchmark_new, benchmark_numeric, benchmark_structures)
+    # Witness inputs and answers are intentionally hidden from static review.
+    for pattern, name, good, bad, *_ in chain.from_iterable(group.pairs() for group in groups):
         for buggy, source in ((False, good), (True, bad)):
             yield Case(pattern, name, "function", buggy, source)
             yield Case(pattern, name, "method", buggy, as_method(source))
@@ -52,17 +59,18 @@ def classify(case):
     return "hit" if result["pattern"] == case.pattern else "wrong_pattern"
 
 
-def report(details=False):
+def report(details=False, holdout=False):
     scores = defaultdict(Counter)
     forms = defaultdict(Counter)
-    for case in cases():
+    for case in cases(holdout):
         outcome = classify(case)
         scores[case.pattern][outcome] += 1
         forms[case.form][outcome] += 1
         if details and outcome not in ("quiet", "hit"):
             print(outcome, case.pattern, case.name, case.form)
     keys = ("hit", "miss", "wrong_pattern", "quiet", "false_alarm")
-    print("Authored pairs, two forms per example. Hits require the expected pattern.")
+    print("Independent pairs." if holdout else "Development pairs.",
+          "Two forms per example. Hits require the expected pattern.")
     print(f"{'group':22}", *(f"{key:>13}" for key in keys))
     for group, counts in [*sorted(scores.items()), *forms.items(), ("total", sum(forms.values(), Counter()))]:
         print(f"{group:22}", *(f"{counts[key]:13}" for key in keys))
@@ -71,4 +79,6 @@ def report(details=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--details", action="store_true", help="list misses and unexpected warnings")
-    report(parser.parse_args().details)
+    parser.add_argument("--holdout", action="store_true", help="score the separately authored cases only")
+    options = parser.parse_args()
+    report(options.details, options.holdout)

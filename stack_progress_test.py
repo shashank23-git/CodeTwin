@@ -13,6 +13,23 @@ def inspect_loop(condition, init="pending = []", header="for i in range(len(valu
 
 
 class StackTests(unittest.TestCase):
+    def test_leading_closer_before_any_push(self):
+        source = """def valid(text):
+    st = []
+    for token in text:
+        if token == '[':
+            st.append(token)
+        else:
+            st.pop()
+    return not st"""
+        def check(code):
+            fn = ast.parse(code).body[0]
+            return check_stack(fn, fn.body[1])
+        self.assertEqual(check(source)["evidence"]["line"], 7)
+        for old, new in (("else:", "elif st:"), ("st.pop()", "other.pop()"),
+                         ("st = []", "st = [1]"), ("return not st", "return st")):
+            self.assertIsNone(check(source.replace(old, new)))
+
     def test_guard_too_late(self):
         r = inspect_loop("values[i] > values[pending[-1]] and pending")
         self.assertEqual(r["pattern"], "stack")

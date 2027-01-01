@@ -31,7 +31,9 @@ def inspect_deque(fn, method):
         return
     seq, width = params[-2:]
     body = fn.body[int(ast.get_docstring(fn) is not None):]
+    returned = None
     if body and isinstance(body[-1], ast.Return):
+        returned = body[-1].value
         body = body[:-1]
     if not body or not isinstance(body[-1], ast.For) or body[-1].orelse:
         return
@@ -72,11 +74,16 @@ def inspect_deque(fn, method):
             f"{q} and {comparison}" for x in incoming
             for comparison in (f"{back} <= {x}", f"{back} < {x}", f"{x} >= {back}", f"{x} > {back}")}:
         return
+    late = False
+    complete = isinstance(returned, ast.Name) and returned.id == output
     if tail:
         if (not output or len(tail) != 1 or not isinstance(tail[0], ast.If) or tail[0].orelse
-                or len(tail[0].body) != 1 or ast.unparse(tail[0].test) not in
-                (f"{i} >= {width} - 1", f"{i} + 1 >= {width}")
+                or len(tail[0].body) != 1
                 or ast.unparse(tail[0].body[0]) != f"{output}.append({seq}[{q}[0]])"):
+            return
+        ready = ast.unparse(tail[0].test)
+        late = ready == f"{i} >= {width}"
+        if ready not in (f"{i} >= {width} - 1", f"{i} + 1 >= {width}") and not (late and complete):
             return
     front, edge = f"{q}[0]", f"{i} - {width}"
     age = f"{i} - {front}"
@@ -88,7 +95,32 @@ def inspect_deque(fn, method):
     if condition in (f"{front} <= {edge}", f"{front} == {edge}", f"{front} < {edge} + 1",
                      f"{edge} >= {front}", f"{edge} == {front}", f"{age} >= {width}",
                      f"{width} <= {age}"):
+        if late:
+            line = tail[0].lineno
+            return "monotonic queue", dict(
+                pattern="monotonic_queue", issue="may skip the first complete window",
+                hints=[f"At which index have you read {width} elements?",
+                       f"If there are exactly two values and {width} is 2, when does line {line} allow output?"],
+                evidence=dict(line=line, before=f"{i} = 1, {width} = 2", after=f"{output} = []",
+                              reason="A width-two window is complete at index 1. The output guard is still false."),
+                trace=[f"Assume {seq} = [3, 2] and {width} = 2.",
+                       f"Line {push.lineno}: {q} holds [0, 1] after the second push.",
+                       f"Line {line}: 1 >= 2 is false. No maximum is returned for the only window."])
         return "monotonic queue", None
+    if late:
+        return
+    if complete and tail and condition in (f"{front} <= {edge} + 1", f"{edge} + 1 >= {front}"):
+        line = expiry.test.lineno
+        return "monotonic queue", dict(
+            pattern="monotonic_queue", issue="may discard the first index still in the window",
+            hints=[f"When {i} is 1 and {width} is 2, which indices belong to the window?",
+                   f"Does line {line} keep the index at the left edge?"],
+            evidence=dict(line=line, before=f"{q} = [0]", after=f"{q} = []",
+                          reason="Index 0 equals the left edge. Removing it loses the larger value 3."),
+            trace=[f"Assume {seq} = [3, 2] and {width} = 2.",
+                   f"Line {line}: at index 1 the left edge is 1 - 2 + 1 = 0.",
+                   f"Line {expiry.body[0].lineno}: index 0 leaves even though it is in the window.",
+                   f"Line {push.lineno}: only index 1 remains. The reported value is 2 instead of 3."])
     # Express each equivalent strict test in the student's operand order.
     example = {f"{front} < {edge}": "0 < 2 - 2", f"{edge} > {front}": "2 - 2 > 0",
                f"{age} > {width}": "2 - 0 > 2", f"{width} < {age}": "2 < 2 - 0"}.get(condition)

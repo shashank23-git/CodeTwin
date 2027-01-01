@@ -23,6 +23,53 @@ def check(source):
 
 
 class WindowTests(unittest.TestCase):
+    def test_last_seen_index_outside_window(self):
+        source = """def longest(word):
+    at = {}
+    low, best = 0, 0
+    for high, ch in enumerate(word):
+        if ch in at:
+            low = at[ch] + 1
+        at[ch] = high
+        best = max(high - low + 1, best)
+    return best
+"""
+        result = check(source)
+        self.assertEqual(result["evidence"]["line"], 6)
+        self.assertIn("abba", result["trace"][0])
+        self.assertIn("bba", result["trace"][-1])
+        for old, new in (("at[ch] + 1", "max(low, at[ch] + 1)"),
+                         ("if ch in at:", "if ch in at and at[ch] >= low:"),
+                         ("at[ch] = high", "at[ch] = low"),
+                         ("at = {}", "at = {'a': 0}"),
+                         ("return best", "return low"),
+                         ("high, ch", "high, low")):
+            with self.subTest(new=new):
+                self.assertIsNone(check(source.replace(old, new)))
+
+    def test_sliding_sum_wrong_outgoing_index(self):
+        source = """def maximum(a, width):
+    acc = sum(a[:width])
+    ans = acc
+    for pos in range(width, len(a)):
+        acc += a[pos]
+        acc -= a[pos-width+1]
+        ans = max(ans, acc)
+    return ans
+"""
+        result = check(source)
+        self.assertEqual(result["evidence"]["line"], 6)
+        self.assertIn("acc = 7", result["evidence"]["after"])
+        self.assertIn("is 6", result["trace"][-1])
+        fn = ast.parse(source).body[0]
+        self.assertTrue(window_approach(fn, fn.body[2]))
+        for old, new in (("pos-width+1", "pos-width"), ("range(width,", "range(width+1,"),
+                         ("sum(a[:width])", "sum(a[1:width])"), ("acc += a[pos]", "acc += 1"),
+                         ("for pos", "if width == 2: return 0\n    for pos"),
+                         ("maximum(a, width)", "maximum(a, width, sum)")):
+            with self.subTest(new=new):
+                self.assertIsNone(check(source.replace(old, new)))
+
     def test_duplicate_example(self):
         r = check(SAMPLE)
         self.assertEqual(r["pattern"], "sliding_window")

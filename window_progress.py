@@ -1,5 +1,6 @@
-"""Recognize a duplicate-window update from syntax alone."""
+"""Recognize duplicate and fixed-size window updates from syntax alone."""
 import ast
+from itertools import islice
 
 
 def _iteration(loop):
@@ -78,7 +79,109 @@ def check_window(fn, loop):
     return _window(fn, loop, identify=False)
 
 
+def _complete_scan(fn, loop, identify):
+    """Require the initialization, full update and returned maximum to agree."""
+    args = fn.args
+    if (fn.decorator_list or args.kwonlyargs or args.vararg or args.kwarg
+            or len(list(islice(ast.walk(fn), 151))) > 150):
+        return
+    params = [a.arg for a in args.posonlyargs + args.args]
+    match loop:
+        case ast.For(target=ast.Name(id=i), iter=ast.Call(func=ast.Name(id="range"),
+                      args=[ast.Name(id=k), ast.Call(func=ast.Name(id="len"), keywords=[],
+                              args=[ast.Name(id=seq)])], keywords=[]), orelse=[]):
+            inputs = [seq, k]
+            locals_used = [i]
+        case ast.For(target=ast.Tuple(elts=[ast.Name(id=i), ast.Name(id=item)]),
+                     iter=ast.Call(func=ast.Name(id="enumerate"), args=[ast.Name(id=seq)], keywords=[]),
+                     orelse=[]):
+            inputs = [seq]
+            locals_used = [i, item]
+        case _:
+            return
+    body = fn.body[int(ast.get_docstring(fn) is not None):]
+    match body:
+        case [ast.Assign(targets=[ast.Name(id=state)], value=init), setup, scan,
+              ast.Return(value=ast.Name(id=best))] if scan is loop:
+            pass
+        case _:
+            return
+    if len(inputs) == 1:
+        match setup:
+            case ast.Assign(targets=[ast.Tuple(elts=[ast.Name(id=left), ast.Name(id=b)])],
+                            value=ast.Tuple(elts=[ast.Constant(value=x), ast.Constant(value=y)])):
+                if b != best or type(x) is not int or type(y) is not int or x != 0 or y != 0:
+                    return
+                locals_used.append(left)
+            case _:
+                return
+    names = params + locals_used + [state, best]
+    if (params not in (inputs, ["self", *inputs]) or len(names) != len(set(names))
+            or max(map(len, names)) > 40 or set(names) & {"max", "len", "sum", "range", "enumerate"}):
+        return
+    if len(inputs) == 1:
+        if ast.unparse(init) != "{}":
+            return
+        match loop.body:
+            case [ast.If(test=test, body=[move], orelse=[]), store, update]:
+                pass
+            case _:
+                return
+        if (ast.unparse(test) != f"{item} in {state}" or ast.unparse(store) != f"{state}[{item}] = {i}"
+                or ast.unparse(update) not in (f"{best} = max({best}, {i} - {left} + 1)",
+                                               f"{best} = max({i} - {left} + 1, {best})")):
+            return
+        previous = f"{state}[{item}] + 1"
+        if ast.unparse(move) in (f"{left} = max({left}, {previous})", f"{left} = max({previous}, {left})"):
+            return True if identify else None
+        if ast.unparse(move) != f"{left} = {previous}":
+            return
+        if identify:
+            return True
+        line = move.lineno
+        return dict(
+            pattern="sliding_window", issue="may move the left edge backwards",
+            hints=[f"Can an earlier occurrence outside the window move {left} backwards?",
+                   f"For 'abba', which letters re-enter the window on line {line}?"],
+            evidence=dict(line=line, before=f"{left} = 2", after=f"{left} = 1",
+                          reason="The previous 'a' is outside the current window. Moving back "
+                                 "includes both copies of 'b' and counts 'bba' as distinct."),
+            trace=[f"Assume {seq} = 'abba'. The longest distinct span has length 2.",
+                   f"At index 2, the second 'b' moves {left} to 2.",
+                   f"Line {line}: at index 3, {state}['a'] is 0, moving {left} back to 1.",
+                   f"Line {update.lineno}: {best} becomes 3 for 'bba'."])
+
+    if (ast.unparse(init) != f"sum({seq}[:{k}])" or ast.unparse(setup) != f"{best} = {state}"
+            or len(loop.body) != 3):
+        return
+    add, remove, update = loop.body
+    if (ast.unparse(add) != f"{state} += {seq}[{i}]" or ast.unparse(update) not in
+            (f"{best} = max({state}, {best})", f"{best} = max({best}, {state})")):
+        return
+    outgoing = f"{state} -= {seq}[{i} - {k}]"
+    if ast.unparse(remove) == outgoing:
+        return True if identify else None
+    if ast.unparse(remove) != f"{state} -= {seq}[{i} - {k} + 1]":
+        return
+    if identify:
+        return True
+    line = remove.lineno
+    return dict(
+        pattern="sliding_window", issue="may subtract a value still inside the window",
+        hints=[f"Which position leaves the first window when {i} reaches {k}?",
+               f"For [2, 1, 5] and width 2, which value does line {line} remove?"],
+        evidence=dict(line=line, before=f"{state} = 8", after=f"{state} = 7",
+                      reason="The second window contains 1 and 5. Subtracting 1 keeps the "
+                             "outgoing 2 and leaves a sum of 7 instead of 6."),
+        trace=[f"Assume {seq} = [2, 1, 5] and {k} = 2. The first sum is 3.",
+               f"Line {add.lineno}: at index 2, adding 5 gives 8.",
+               f"Line {line}: index 2 - 2 + 1 is 1, so {state} becomes 7.",
+               f"Line {update.lineno}: {best} becomes 7, but max(2 + 1, 1 + 5) is 6."])
+
+
 def _window(fn, loop, *, identify):
+    if isinstance(loop, ast.For) and len(loop.body) == 3 and isinstance(loop.body[0], (ast.If, ast.AugAssign)):
+        return _complete_scan(fn, loop, identify)
     iteration = _iteration(loop)
     if not iteration:
         return

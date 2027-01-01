@@ -39,13 +39,47 @@ def _initializer(statements, name):
             return
 
 
+def _unguarded_closer(fn, loop):
+    """Check an empty-stack path on the first unmatched closing bracket."""
+    body = fn.body[int(ast.get_docstring(fn) is not None):]
+    match body:
+        case [ast.Assign(targets=[ast.Name(id=stack)], value=ast.List(elts=[])),
+              ast.For(target=ast.Name(id=ch), iter=ast.Name(id=seq), orelse=[], body=[
+                  ast.If(test=ast.Compare(left=ast.Name(id=var), ops=[ast.Eq()],
+                                          comparators=[ast.Constant(value=opening)]),
+                         body=[ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=dest), attr="append"),
+                                                      args=[ast.Name(id=item)], keywords=[]))],
+                         orelse=[ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=src), attr="pop"),
+                                                        args=[], keywords=[])) as pop])]) as scan,
+              ast.Return(value=ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=answer)))]:
+            pass
+        case _:
+            return
+    params = {p.arg for p in fn.args.args + fn.args.posonlyargs}
+    if (scan is not loop or seq not in params or {stack, ch} & params or stack == ch
+            or not stack == src == dest == answer or not var == ch == item
+            or max(map(len, (seq, stack, ch))) > 40 or opening not in ("(", "[", "{")):
+        return
+    closing = {"(": ")", "[": "]", "{": "}"}[opening]
+    line = pop.lineno
+    return dict(
+        pattern="stack", issue="may pop an empty stack on a closing bracket",
+        hints=[f"What happens if the first character is {closing!r}?",
+               f"How many items does {stack} contain before line {line}?"],
+        evidence=dict(line=line, before=f"{stack} = []", after="IndexError on this path",
+                      reason="The first character enters the closing branch before any opening bracket was saved."),
+        trace=[f"Assume {seq} = {closing!r}.",
+               f"Line {loop.lineno}: {ch} is {closing!r}, so the opening branch is skipped.",
+               f"Line {line}: popping from the empty list would raise IndexError."])
+
+
 def check_stack(fn, loop):
     """Review the first condition of a for loop over independent data."""
     if not isinstance(loop, ast.For) or not isinstance(loop.body[0], (ast.While, ast.If)):
         return
     read = _first_read(loop.body[0].test)
     if read is None:
-        return
+        return _unguarded_closer(fn, loop)
     name = read.value.id
     if len(name) > 40 or _mentions(loop.target, name) or _mentions(loop.iter, name):
         return

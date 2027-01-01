@@ -1,4 +1,4 @@
-"""Conditional direction checks for unfinished binary searches on ascending data."""
+"""Conditional direction checks for binary searches on sorted data."""
 import ast
 import re
 
@@ -98,8 +98,9 @@ def check_direction(fn, loop):
         return
     context = " ".join((fn.name, array, ast.get_docstring(fn) or ""))
     context = re.sub(r"non[-_ ]?(decreasing|descending)", "", context, flags=re.I)
-    if re.search(r"desc|decreasing|non[-_ ]?increasing|revers|rotat", context, re.I):
+    if re.search(r"revers|rotat", context, re.I):
         return
+    descending = bool(re.search(r"desc|decreasing|non[-_ ]?increasing", context, re.I))
     inclusive = _interval(fn, loop, low, high, array, isinstance(op, (ast.Lt, ast.Gt)))
     if inclusive is None:
         return
@@ -119,26 +120,35 @@ def check_direction(fn, loop):
         relation = comparison[2]
     if rest:
         return
+    # A name alone does not establish the order. For descending searches,
+    # require both branches to move the same bound, losing one side either way.
+    if descending:
+        updates = [_update(path, pivot) for path in (branch.body, branch.orelse)]
+        if not all(updates) or updates[0][0] != updates[1][0]:
+            return
+    order = "descending" if descending else "ascending"
     for taken, path in ((True, branch.body), (False, branch.orelse)):
         update = _update(path, pivot)
         if not update:
             continue
         bound, delta = update
         smaller = (relation == "<") == taken
-        if bound != (high if smaller else low):
+        target_on_right = smaller != descending
+        if bound != (high if target_on_right else low):
             continue
         line = path[0].lineno
         witness = direction_witness(
             low=low, high=high, pivot=pivot, array=array, target=target,
             inclusive=inclusive, offset=offset, relation="<" if smaller else ">",
-            bound=bound, delta=delta, line=line, branch_line=branch.lineno, taken=taken)
+            bound=bound, delta=delta, line=line, branch_line=branch.lineno, taken=taken,
+            descending=descending)
         if witness:
-            side = "right" if smaller else "left"
+            side = "right" if target_on_right else "left"
             size = "greater" if smaller else "smaller"
             hints = [
-                f"If {array} is sorted in ascending order, which half can contain a value "
+                f"If {array} is sorted in {order} order, which half can contain a value "
                 f"{size} than {array}[{pivot}]?",
                 f"On line {line}, does changing {bound} keep the {side} half in the search?",
             ]
-            return dict(pattern="binary_search", issue="may discard the target on ascending data",
+            return dict(pattern="binary_search", issue=f"may discard the target on {order} data",
                         hints=hints, **witness)
