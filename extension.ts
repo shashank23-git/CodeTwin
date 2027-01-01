@@ -293,6 +293,16 @@ export function activate(context: import('vscode').ExtensionContext) {
             editor.revealRange(doc.lineAt(evidence.line-1).range,vscode.TextEditorRevealType.InCenterIfOutsideViewport)
           }
         }
+        if(Array.isArray(result.logicPath)&&result.logicPath.length){
+          output.appendLine(result.category==='pattern_review'?'Modeled logic path':'Observed logic path')
+          for(const step of result.logicPath.slice(0,8))if(typeof step==='string')output.appendLine(step)
+          output.appendLine('')
+        }
+        if(Array.isArray(result.alternativePath)&&result.alternativePath.length){
+          output.appendLine('What if this decision changed? (modeled)')
+          for(const step of result.alternativePath.slice(0,4))if(typeof step==='string')output.appendLine(step)
+          output.appendLine('')
+        }
         output.appendLine(result.category==='pattern_review'?'Static example (no execution)':'Variables before each line and at return')
         for(const item of result.trace)output.appendLine(item)
         output.show(true)

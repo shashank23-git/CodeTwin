@@ -34,6 +34,13 @@ const priorRank={result:ranked,view:exerciseFeedback(ranked)}
 assert.deepEqual(priorRank.view.evidence,evidence)
 const advisory={category:'pattern_review',hints:['shrink?','move?'],trace:['assume two bounds'],
   evidence:{line:6,before:'a = 1',after:'a = 1',reason:'possible stall'}}
+const logicPath=['Line 2 sets a','Line 6 checks a']
+for(const item of [ranked,advisory]){
+  const view=exerciseFeedback({...item,logicPath})
+  assert.deepEqual(view.logicPath,logicPath)
+  assert.deepEqual(view.trace,item.trace)
+  assert.equal(exerciseFeedback({passed:true},{result:item,view}).logicPath,undefined)
+}
 const notice=exerciseFeedback(advisory,priorRank)
 assert.equal(notice.status,'advisory')
 assert.equal(notice.streak,0)

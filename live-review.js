@@ -56,6 +56,10 @@ function exerciseFeedback(result,previous) {
   if (result.counterexample) view.counterexample=result.counterexample
   if (category==='no_finding' || (category==='unknown' && result.strategy && symbol))
     return {...view,status:'ungraded',category}
+  if ((category==='pattern_review'||result.passed===false)&&Array.isArray(result.logicPath))
+    view.logicPath=result.logicPath.slice(0,8).filter(step=>typeof step==='string')
+  if ((category==='pattern_review'||result.passed===false)&&Array.isArray(result.alternativePath))
+    view.alternativePath=result.alternativePath.slice(0,4).filter(step=>typeof step==='string')
   if (category==='pattern_review') return {...view,status:'advisory',category,pattern:result.pattern,
     hints:result.hints,trace:result.trace,evidence:result.evidence}
   if (result.passed===true) return {...view,status:'passed'}

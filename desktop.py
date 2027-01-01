@@ -35,8 +35,11 @@ def insert_review(output, text):
 
 def insert_trace(output, result):
     evidence = result.get('evidence')
-    if evidence:
+    path = result.get('logicPath')
+    steps = [s for s in path[:8] if isinstance(s, str)] if isinstance(path, list) else []
+    if evidence or steps:
         output.tag_configure('trace_title', foreground=TEAL, font=(FONT, 11, 'bold'), spacing3=5)
+    if evidence:
         output.tag_configure('trace_value', background='#eff4fd', foreground=INK, spacing1=3, spacing3=3)
         output.tag_configure('trace_reason', font=(FONT, 10), foreground=INK, spacing1=5)
         title = 'Values unchanged' if evidence['before'] == evidence['after'] else 'State change'
@@ -45,6 +48,15 @@ def insert_trace(output, result):
         output.insert('end', f"Line {evidence['line']}   /   {title}\n", 'trace_title')
         output.insert('end', f"Before   {evidence['before']}\nAfter    {evidence['after']}\n", 'trace_value')
         output.insert('end', evidence['reason']+'\n\n', 'trace_reason')
+    if steps:
+        title = 'Modeled logic path' if result.get('category') == 'pattern_review' else 'Observed logic path'
+        output.insert('end', title+'\n', 'trace_title')
+        output.insert('end', '\n'.join(steps)+'\n\n')
+    alternative = result.get('alternativePath')
+    if isinstance(alternative, list) and alternative:
+        output.insert('end', 'What if this decision changed? (modeled)\n', 'trace_title')
+        output.insert('end', '\n'.join(s for s in alternative[:4] if isinstance(s, str))+'\n\n')
+    if evidence or steps:
         heading = 'Illustrative path' if result.get('category') == 'pattern_review' else 'Variable trace'
         output.insert('end', heading+'\n', 'trace_title')
     output.insert('end', '\n'.join(result['trace']))

@@ -16,6 +16,9 @@ if sys.flags.isolated:
 from exercise_cases import CASES, assess
 from approach import recognize_approach
 from deviation import observe_case
+from flow_index import index_function
+from logic_path import LogicPath
+from search_paths import explain_failure
 from pattern_review import review_patterns, static_symbol
 
 CASE_SECONDS = 3
@@ -440,7 +443,9 @@ def _review(text, name, *, on_timeout):
         return dict(**info, category="load_error",
                     message=f"Cannot load this exercise ({type(problem).__name__}). Use a self-contained function.")
     cases = EXERCISES[name]
+    sites = index_function(definition)
     for args in cases:
+        path = LogicPath(sites)
         trace = []
         omitted = 0
         root_frame = None
@@ -449,6 +454,8 @@ def _review(text, name, *, on_timeout):
             nonlocal root_frame, omitted
             if event == "call" and frame.f_code is target.__code__ and root_frame is None:
                 root_frame = frame
+            if frame is root_frame and path.enabled:
+                path.observe(frame, event, arg)
             if frame is root_frame and event in ("line", "return"):
                 observation.observe(frame, event)
             if frame.f_code is target.__code__ and event in ("line", "return"):
@@ -535,6 +542,17 @@ def _review(text, name, *, on_timeout):
             if question:
                 second = question
                 info["evidence"] = observation.clue
+            if not error:
+                if name == "binary_search":
+                    modeled = explain_failure(definition, method, args, got)
+                    if modeled:
+                        info["alternativePath"] = modeled["alternativePath"]
+                        if not question:
+                            info["evidence"] = modeled["evidence"]
+                            second = modeled["hints"][1]
+                steps = path.explain(info.get("evidence", {}).get("line"))
+                if steps:
+                    info["logicPath"] = steps
             found = error or display(got)
             if name == "move_zeroes":
                 found = display(after[0], 140) + ", returned " + found

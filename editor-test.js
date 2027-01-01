@@ -70,6 +70,21 @@ async function exerciseHints(){
   assert.equal((await review('Next hint',()=>doc.version++)).length,2)
   assert.equal(logs.length,2,'editing invalidates the remaining hint and trace')
 
+  const progress=editor.window.withProgress
+  try{
+    for(const category of ['pattern_review','wrong_sum']){
+      editor.window.withProgress=async()=>({message:'Review',hint:'First?',hints:['First?','Next?'],
+        category,logicPath:['Line 2 uses nums'],alternativePath:['Line 4 takes another path'],trace:['Original trace']})
+      await review(undefined)
+      assert.equal(logs.length,2)
+      await review('Show trace')
+      const heading=category==='pattern_review'?'Modeled logic path':'Observed logic path'
+      assert.ok(logs.includes(heading))
+      assert.equal(logs[logs.indexOf(heading)+1],'Line 2 uses nums')
+      assert.ok(logs.includes('Line 4 takes another path'))
+      assert.equal(logs.at(-1),'Original trace')
+    }
+  }finally{editor.window.withProgress=progress}
   source=fs.readFileSync(path.join(__dirname,'exercises','student.py'),'utf8')
   doc.version++
   const revealed=[]
