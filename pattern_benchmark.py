@@ -69,7 +69,7 @@ def report(details=False, holdout=False):
         if details and outcome not in ("quiet", "hit"):
             print(outcome, case.pattern, case.name, case.form)
     keys = ("hit", "miss", "wrong_pattern", "quiet", "false_alarm")
-    print("Independent pairs." if holdout else "Development pairs.",
+    print("Independent set (retest after tuning)." if holdout else "Development pairs.",
           "Two forms per example. Hits require the expected pattern.")
     print(f"{'group':22}", *(f"{key:>13}" for key in keys))
     for group, counts in [*sorted(scores.items()), *forms.items(), ("total", sum(forms.values(), Counter()))]:

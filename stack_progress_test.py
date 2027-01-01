@@ -25,10 +25,17 @@ class StackTests(unittest.TestCase):
         def check(code):
             fn = ast.parse(code).body[0]
             return check_stack(fn, fn.body[1])
-        self.assertEqual(check(source)["evidence"]["line"], 7)
-        for old, new in (("else:", "elif st:"), ("st.pop()", "other.pop()"),
-                         ("st = []", "st = [1]"), ("return not st", "return st")):
-            self.assertIsNone(check(source.replace(old, new)))
+        for opening, closing in ("()", "[]", "{}"):
+            for guard in (f"token == {opening!r}", f"{opening!r} == token"):
+                code = source.replace("token == '['", guard)
+                result = check(code)
+                self.assertEqual(result["evidence"]["line"], 7)
+                self.assertIn(repr(closing), result["trace"][0])
+                for old, new in (("else:", "elif st:"), ("st.pop()", "other.pop()"),
+                                 ("st = []", "st = [1]"), ("return not st", "return st"),
+                                 (guard, "'[' == other"), (guard, "'[' == token == other"),
+                                 (guard, "'[' != token"), (guard, "']' == token")):
+                    self.assertIsNone(check(code.replace(old, new)))
 
     def test_guard_too_late(self):
         r = inspect_loop("values[i] > values[pending[-1]] and pending")

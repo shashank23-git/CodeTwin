@@ -26,6 +26,22 @@ def inspect(source):
 
 
 class DequeTests(unittest.TestCase):
+    def test_output_and_expiry_operand_order(self):
+        for expiry in ("i-k == q[0]", "i-k+1 > q[0]", "k <= i-q[0]", "i-k >= q[0]"):
+            scan = SAMPLE.replace("q[0] < i-k", expiry).replace("nums[q[-1]] <= x", "x >= nums[q[-1]]")
+            for ready, example in (("k <= i", "2 <= 1"), ("i >= k", "1 >= 2")):
+                late = scan.replace("i >= k-1", ready)
+                result = inspect(late)[1]
+                self.assertEqual(result["evidence"]["line"], 10)
+                self.assertIn(example, result["trace"][-1])
+                self.assertIsNone(inspect(late.replace("return out", "return out[1:]")))
+                self.assertIsNone(inspect(late.split("    return out")[0]))
+            for ready in ("k <= i+1", "k-1 <= i"):
+                self.assertEqual(inspect(scan.replace("i >= k-1", ready)), ("monotonic queue", None))
+                self.assertEqual(inspect(SAMPLE.replace("i >= k-1", ready))[1]["evidence"]["line"], 5)
+            for ambiguous in ("k <= i <= 10", "k <= x", "k <= i and ready"):
+                self.assertIsNone(inspect(scan.replace("i >= k-1", ambiguous)))
+
     def test_first_full_window_requires_both_values(self):
         early = SAMPLE.replace("q[0] < i-k", "q[0] <= i-k+1")
         late = SAMPLE.replace("q[0] < i-k", "q[0] == i-k").replace("i >= k-1", "i >= k")

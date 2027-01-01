@@ -74,7 +74,7 @@ def inspect_deque(fn, method):
             f"{q} and {comparison}" for x in incoming
             for comparison in (f"{back} <= {x}", f"{back} < {x}", f"{x} >= {back}", f"{x} > {back}")}:
         return
-    late = False
+    late = None
     complete = isinstance(returned, ast.Name) and returned.id == output
     if tail:
         if (not output or len(tail) != 1 or not isinstance(tail[0], ast.If) or tail[0].orelse
@@ -82,8 +82,9 @@ def inspect_deque(fn, method):
                 or ast.unparse(tail[0].body[0]) != f"{output}.append({seq}[{q}[0]])"):
             return
         ready = ast.unparse(tail[0].test)
-        late = ready == f"{i} >= {width}"
-        if ready not in (f"{i} >= {width} - 1", f"{i} + 1 >= {width}") and not (late and complete):
+        late = {f"{i} >= {width}": "1 >= 2", f"{width} <= {i}": "2 <= 1"}.get(ready)
+        if ready not in (f"{i} >= {width} - 1", f"{width} - 1 <= {i}",
+                         f"{i} + 1 >= {width}", f"{width} <= {i} + 1") and not (late and complete):
             return
     front, edge = f"{q}[0]", f"{i} - {width}"
     age = f"{i} - {front}"
@@ -93,7 +94,7 @@ def inspect_deque(fn, method):
         case _:
             return
     if condition in (f"{front} <= {edge}", f"{front} == {edge}", f"{front} < {edge} + 1",
-                     f"{edge} >= {front}", f"{edge} == {front}", f"{age} >= {width}",
+                     f"{edge} >= {front}", f"{edge} == {front}", f"{edge} + 1 > {front}", f"{age} >= {width}",
                      f"{width} <= {age}"):
         if late:
             line = tail[0].lineno
@@ -105,7 +106,7 @@ def inspect_deque(fn, method):
                               reason="A width-two window is complete at index 1. The output guard is still false."),
                 trace=[f"Assume {seq} = [3, 2] and {width} = 2.",
                        f"Line {push.lineno}: {q} holds [0, 1] after the second push.",
-                       f"Line {line}: 1 >= 2 is false. No maximum is returned for the only window."])
+                       f"Line {line}: {late} is false. No maximum is returned for the only window."])
         return "monotonic queue", None
     if late:
         return

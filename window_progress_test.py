@@ -38,6 +38,13 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(result["evidence"]["line"], 6)
         self.assertIn("abba", result["trace"][0])
         self.assertIn("bba", result["trace"][-1])
+        split = source.replace("low, best = 0, 0", "low = 0\n    best = 0").replace("high - low + 1", "high + 1 - low")
+        self.assertEqual(check(split)["evidence"]["line"], 7)
+        self.assertIsNone(check(split.replace("at[ch] + 1", "max(low, at[ch] + 1)")))
+        for old, new in (("low = 0", "low = 1"), ("best = 0", "best = False"),
+                         ("best = 0", "low = 0"), ("high + 1 - low", "high + 1 + low")):
+            with self.subTest(new=new):
+                self.assertIsNone(check(split.replace(old, new)))
         for old, new in (("at[ch] + 1", "max(low, at[ch] + 1)"),
                          ("if ch in at:", "if ch in at and at[ch] >= low:"),
                          ("at[ch] = high", "at[ch] = low"),
@@ -63,6 +70,14 @@ class WindowTests(unittest.TestCase):
         self.assertIn("is 6", result["trace"][-1])
         fn = ast.parse(source).body[0]
         self.assertTrue(window_approach(fn, fn.body[2]))
+        branch = source.replace("ans = max(ans, acc)", "if acc > ans:\n            ans = acc")
+        self.assertEqual(check(branch)["evidence"], result["evidence"])
+        self.assertIsNone(check(branch.replace("pos-width+1", "pos-width")))
+        for old, new in (("acc > ans", "acc < ans"), ("acc > ans", "acc > width"),
+                         ("ans = acc\n    return", "ans = pos\n    return"),
+                         ("    return ans", "        else: break\n    return ans")):
+            with self.subTest(new=new):
+                self.assertIsNone(check(branch.replace(old, new)))
         for old, new in (("pos-width+1", "pos-width"), ("range(width,", "range(width+1,"),
                          ("sum(a[:width])", "sum(a[1:width])"), ("acc += a[pos]", "acc += 1"),
                          ("for pos", "if width == 2: return 0\n    for pos"),
@@ -79,6 +94,14 @@ class WindowTests(unittest.TestCase):
         self.assertIn("Assume word", r["trace"][0])
         self.assertEqual(len(r["hints"]), 2)
         self.assertTrue(all(h.endswith("?") for h in r["hints"]))
+
+    def test_plain_increment_requires_same_variable_and_integer_step(self):
+        plain = SAMPLE.replace("start += 1", "start = start + 1")
+        self.assertEqual(check(plain), check(SAMPLE))
+        self.assertIsNone(check(plain.replace("remove(ch)", "remove(word[start])")))
+        for step in ("end + 1", "start + True", "start + 2", "start - 1"):
+            with self.subTest(step=step):
+                self.assertIsNone(check(plain.replace("start + 1", step)))
 
     def test_variants(self):
         indexed = SAMPLE.replace("end, ch in enumerate(word)", "end in range(len(word))")
