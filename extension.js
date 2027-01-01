@@ -296,7 +296,7 @@ function activate(context) {
                 throw Error('Select a smaller exercise file.');
             const pick = await ui.showQuickPick([
                 { label: 'Detect exercise', description: 'Test a supported exercise or inspect an unfamiliar algorithm', id: 'auto' },
-                { label: 'Check patterns only', description: 'Inspect loops, recursion, DP, graphs, linked lists and trees without running student code', id: 'patterns' },
+                { label: 'Check patterns only', description: 'Review algorithm patterns and unfinished solutions without running student code', id: 'patterns' },
                 { label: 'Second largest distinct value', description: 'second_largest(nums) · return None with fewer than two distinct values', id: 'second_largest' },
                 { label: 'Two Sum', description: 'two_sum(nums, target) · return two distinct indices', id: 'two_sum' }
             ], { placeHolder: 'Choose the exercise in this file' });

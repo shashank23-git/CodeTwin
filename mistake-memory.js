@@ -8,6 +8,12 @@ const pair='reusing one index for both positions'
 const lost='dropping the target from the search interval'
 const stalled='leaving the search bounds unchanged'
 const warnings=new Map([
+  ['backtracking/may change an already saved path','changing a path after saving it'],
+  ['monotonic_queue/may keep an expired index at the front','keeping expired indices in the queue'],
+  ['greedy/may lose a reachable index','forgetting a previously reachable index'],
+  ['heap/may remove the last item instead of the minimum','discarding the last item instead of the heap minimum'],
+  ['prefix_sum/may count an empty subarray','counting the current prefix as a previous one'],
+  ['prefix_sum/may miss a subarray starting at index zero','missing a subarray that starts at index zero'],
   ['sliding_window/may advance before removing the outgoing value','moving the left edge before removing the outgoing value'],
   ['recursion/may recurse before checking its base case','calling the function before checking the base case'],
   ['dynamic_programming/may read the final cell as a previous term','reading a previous term through a negative index'],
