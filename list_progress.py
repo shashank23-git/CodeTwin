@@ -75,10 +75,24 @@ def check_list_scan(fn, loop):
     if checks not in ([(name, 0)], [(name, 0), (name, 1)]):
         return
 
-    if {first[1], second[1]} == {1, 2} and len(checks) == 1:
+    if {first[1], second[1]} == {1, 2}:
         slot = 0 if first[1] == 2 else 1
         fast = (first, second)[slot][0]
         line = loop.body[slot].lineno
+        if len(checks) == 2:
+            if name == fast:
+                return
+            return dict(
+                pattern="linked_list", issue="may check the slower pointer before a two-link move",
+                hints=[f"Which pointer needs two links on line {line}?",
+                       f"If {name} is at B and {fast} is at C, whose next link does line {loop.lineno} check?"],
+                evidence=dict(line=line, before=f"{fast} = C, C.next = None",
+                              after="AttributeError on this path",
+                              reason=f"The guard checks {name}.next, but {fast} is already at the tail."),
+                trace=[f"Assume {head} starts at A, followed by B, C and then None.",
+                       f"After one iteration, {name} is at B and {fast} is at C.",
+                       f"Line {loop.lineno}: B has a next node, so the loop continues.",
+                       f"Line {line}: {fast}.next is None. Reading its next link would fail."])
         return dict(
             pattern="linked_list", issue="may read past the last node",
             hints=[f"How many links must exist for the move on line {line}?",

@@ -26,12 +26,28 @@ def _empty(test, name):
     return False
 
 
-def _calls(body):
+def _calls(body, fn, node, receiver):
     # Do not walk arbitrary descendants. Conditional branches, mutations and
     # unrelated calls can make repeated visits safe or even intentional.
     match body:
         case [ast.Expr(value=first), ast.Expr(value=second)]:
             return [first, second]
+        case [ast.Assign(targets=[ast.Name(id=x)], value=first),
+              ast.Assign(targets=[ast.Name(id=y)], value=second),
+              ast.Return(value=result)]:
+            if x == y or {x, y} & {fn.name, node, receiver, "max", "min"}:
+                return []
+            # Accept two independent results only when both feed the reduction.
+            if isinstance(result, ast.BinOp) and isinstance(result.op, ast.Add):
+                if isinstance(result.left, ast.Constant) and result.left.value == 1:
+                    result = result.right
+                elif isinstance(result.right, ast.Constant) and result.right.value == 1:
+                    result = result.left
+            match result:
+                case ast.Call(func=ast.Name(id="max" | "min"), args=[ast.Name(id=a), ast.Name(id=b)], keywords=[]) | \
+                     ast.BinOp(left=ast.Name(id=a), op=ast.Add(), right=ast.Name(id=b)):
+                    if {a, b} == {x, y}:
+                        return [first, second]
         case [ast.Return(value=expr)]:
             pending = [expr]
             calls = []
@@ -42,6 +58,8 @@ def _calls(body):
                     case ast.Call(func=ast.Name(id="max" | "min"), args=[a, b], keywords=[]):
                         pending.extend((b, a))
                     case ast.Constant(value=n) if type(n) is int and n == 1:
+                        continue
+                    case ast.Attribute(value=ast.Name(id=arg), attr="val") if arg == node:
                         continue
                     case ast.Call() as call:
                         calls.append(call)
@@ -92,7 +110,7 @@ def check_tree(fn, method):
             return
     if guard.orelse and len(body) != 1:
         return
-    calls = _calls(guard.orelse or body[1:])
+    calls = _calls(guard.orelse or body[1:], fn, node, receiver)
     if len(calls) != 2:
         return
     sides = [_branch(call, fn, node, receiver) for call in calls]

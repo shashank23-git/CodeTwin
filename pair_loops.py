@@ -23,8 +23,10 @@ def _scan(loop, sizes, outer=None):
             return index, sizes[name], statement
 
 
-def _item_index(node, seq):
+def _item_index(node, seq, item, outer_index):
     match node:
+        case ast.Name(id=name) if name == item:
+            return outer_index
         case ast.Subscript(value=ast.Name(id=name), slice=ast.Name(id=index)) if name == seq:
             return index
 
@@ -46,10 +48,17 @@ def check_pair_loops(fn, loop):
             case _:
                 return
 
-    first = _scan(loop, sizes)
-    if not first:
-        return
-    i, seq, inner = first
+    item = None
+    match loop:
+        case ast.For(target=ast.Tuple(elts=[ast.Name(id=i), ast.Name(id=item)]),
+                     iter=ast.Call(func=ast.Name(id="enumerate"), args=[ast.Name(id=seq)], keywords=[]),
+                     body=[inner], orelse=[]):
+            pass
+        case _:
+            first = _scan(loop, sizes)
+            if not first:
+                return
+            i, seq, inner = first
     second = _scan(inner, sizes, i)
     if not second or second[1] != seq:
         return
@@ -65,19 +74,21 @@ def check_pair_loops(fn, loop):
             and isinstance(target, ast.Name)):
         return
     indices = {i, j}
-    if {_item_index(total.left, seq), _item_index(total.right, seq)} != indices:
+    if {_item_index(term, seq, item, i) for term in (total.left, total.right)} != indices:
         return
     if not (isinstance(pair, (ast.Tuple, ast.List)) and len(pair.elts) == 2
             and all(isinstance(e, ast.Name) for e in pair.elts)
             and {e.id for e in pair.elts} == indices):
         return
     names = [seq, target.id, i, j, *sizes]
+    if item:
+        names.append(item)
     args = fn.args
     params = {p.arg for p in (*args.posonlyargs, *args.args, *args.kwonlyargs)}
     variadic = {p.arg for p in (args.vararg, args.kwarg) if p}
     if (len(set(names)) != len(names) or max(map(len, names)) > 40
-            or not {seq, target.id} <= params or params & (indices | sizes.keys())
-            or (params | variadic | set(names)) & {"range", "len"}
+            or not {seq, target.id} <= params or params & set(names[2:])
+            or (params | variadic | set(names)) & {"range", "len", "enumerate"}
             or any(source != seq for source in sizes.values())):
         return
 

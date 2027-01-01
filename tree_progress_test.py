@@ -65,6 +65,19 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(inspect(src, True)["evidence"]["line"], 4)
         self.assertIsNone(inspect(src.replace("return count(tree)", "return 0"), True))
 
+    def test_reduced_results_must_be_independent(self):
+        src = """def height(node):
+    if not node: return 0
+    a = height(node.left)
+    b = height(node.left)
+    return max(a, b) + 1
+"""
+        self.assertEqual(inspect(src)["evidence"]["line"], 4)
+        for change in ("max(a, a)", "select(a, b)", "b if a else a"):
+            self.assertIsNone(inspect(src.replace("max(a, b)", change)))
+        self.assertIsNone(inspect(src.replace("a =", "node =")))
+        self.assertIsNone(inspect(src.replace("b = height(node.left)", "b = height(node.right)")))
+
     def test_skip_other_operations_and_conditional_traversals(self):
         for old, new in (
             ("visit(node.left)", "visit(node.right)\n    visit(node.left)"),

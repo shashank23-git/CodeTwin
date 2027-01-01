@@ -78,6 +78,11 @@ def _shape(fn, method):
         return
     body = fn.body[1:] if ast.get_docstring(fn) is not None else fn.body
     match body:
+        case [ast.Return(value=ast.IfExp(body=base_value, orelse=recursive) as guard)]:
+            if not (_integer(base_value) or isinstance(base_value, ast.Name) and base_value.id == name):
+                return
+            step = ast.Return(value=recursive)
+            early, tail = False, []
         case [ast.If(body=[ast.Return()], orelse=[]) as guard, step, *tail]:
             early = False
         case [ast.If(body=[ast.Return()], orelse=[step]) as guard]:

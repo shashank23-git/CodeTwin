@@ -17,6 +17,12 @@ def _setup(fn, loop, pending, seen):
     before = fn.body[:fn.body.index(loop)]
     if ast.get_docstring(fn) is not None:
         before = before[1:]
+    match before:
+        case [ast.ImportFrom(module="collections", level=0,
+                             names=[ast.alias(name="deque", asname=None)]), *rest]:
+            before = rest
+        case [ast.Import(names=[ast.alias(name="collections", asname=None)]), *rest]:
+            before = rest
     if len(before) != 2:
         return
     initial = {}

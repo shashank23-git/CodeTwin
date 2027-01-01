@@ -11,6 +11,14 @@ def check(expr, condition="n <= 1", name="count"):
 
 
 class RecursionTests(unittest.TestCase):
+    def test_conditional_return_only_follows_the_recursive_arm(self):
+        src = "def digits(n):\n return 1 if n < 10 else 1 + digits(n)"
+        def inspect(code):
+            return check_recursion(ast.parse(code).body[0], False)
+        self.assertEqual(inspect(src)["evidence"]["before"], "n = 10")
+        self.assertIsNone(inspect(src.replace("+ digits(n)", "+ digits(n // 10)")))
+        self.assertIsNone(inspect(src.replace("1 if", "digits(n - 1) if")))
+
     def test_same_input_on_a_later_call(self):
         r = check("count(n-1) + count(n)")
         self.assertEqual(r["pattern"], "recursion")
