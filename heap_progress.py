@@ -63,6 +63,7 @@ def inspect_heap(fn, method):
     if (not guard or len(set(names)) != len(names) or max(map(len, names)) > 40
             or set(names) & {"heapq", "heappop", "heappush", "len", module}):
         return
+    removes_min = _heap_call(pop, module, "heappop", heap)
     match tail:
         case []:
             pass
@@ -71,9 +72,23 @@ def inspect_heap(fn, method):
                 return
         case [ast.Return(value=expr)] if _heap_call(expr, module, "heappop", heap):
             pass
+        case [ast.Return(value=ast.Subscript(value=ast.Name(id=h),
+                slice=ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=idx)))) as result]:
+            if h != heap or type(idx) is not int or idx != 1 or not removes_min or guard != "strict":
+                return
+            line = result.lineno
+            return "heap", dict(
+                pattern="heap", issue="may read the wrong end of a bounded min-heap",
+                hints=[f"If you want the {limit}-th largest value, where does it sit among the retained items?",
+                       f"Which position does line {line} read when {heap} is [2, 3]?"],
+                evidence=dict(line=line, before=f"{heap} = [2, 3]", after="return 3",
+                              reason="The second largest value is 2. The last slot holds 3 in this heap."),
+                trace=[f"Assume {seq} = [1, 2, 3] and {limit} = 2.",
+                       f"Line {push.lineno}: after the third push, {heap} is [1, 2, 3].",
+                       f"Line {pop.lineno}: removing the minimum leaves [2, 3].",
+                       f"Line {line}: the last element is 3."])
         case _:
             return
-    removes_min = _heap_call(pop, module, "heappop", heap)
     if guard == "inclusive":
         if not removes_min or not tail:
             return

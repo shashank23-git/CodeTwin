@@ -30,7 +30,7 @@ def _path_kind(expr):
 
 
 def inspect_backtrack(fn, method):
-    """Require a fresh results list and a balanced append, recurse, pop sequence."""
+    """Check how a subset search saves and restores its mutable path."""
     seq = _one_param(fn, method)
     if not seq:
         return
@@ -58,10 +58,11 @@ def inspect_backtrack(fn, method):
                 return
         case [ast.If(test=ast.Compare(left=ast.Name(id=i), ops=[ast.Eq() | ast.GtE()],
                                       comparators=[end]), body=[save, ast.Return(value=None)], orelse=[]),
-              push, recurse, pop, skip]:
+              push, recurse, *undo, skip]:
             index = start
-            if i != start or not _advance(skip, helper.name, index):
+            if len(undo) > 1 or i != start or not _advance(skip, helper.name, index):
                 return
+            pop = undo[0] if undo else None
         case _:
             return
     names = {seq, helper.name, start, a, b}
@@ -85,16 +86,21 @@ def inspect_backtrack(fn, method):
             return
     if {path, out} != {a, b} or not _advance(recurse, helper.name, index):
         return
-    match push, pop:
-        case (ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=p), attr="append"),
-                                     args=[ast.Subscript(value=ast.Name(id=source), slice=ast.Name(id=j))],
-                                     keywords=[])),
-              ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=q), attr="pop"),
-                                     args=[], keywords=[]))):
-            if p != path or q != path or source != seq or j != index:
+    match push:
+        case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=p), attr="append"),
+                                    args=[ast.Subscript(value=ast.Name(id=source), slice=ast.Name(id=j))],
+                                    keywords=[])):
+            if p != path or source != seq or j != index:
                 return
         case _:
             return
+    if pop is not None:
+        match pop:
+            case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=q), attr="pop"),
+                                         args=[], keywords=[])) if q == path:
+                pass
+            case _:
+                return
     # Allow the student to be partway through writing the outer function.
     if tail:
         match tail:
@@ -107,6 +113,21 @@ def inspect_backtrack(fn, method):
                     return
             case _:
                 return
+    if pop is None:
+        if len(tail) != 2:
+            return
+        line = skip.lineno
+        return "backtracking", dict(
+            pattern="backtracking", issue="may carry a choice into both branches",
+            hints=[f"Which choices should differ between the two calls to {helper.name}?",
+                   f"What does {path} contain just before line {line}?"],
+            evidence=dict(line=line, before=f"{path} = [7]", after=f"{path} = [7]",
+                          reason="The second branch starts with the same choice as the first. "
+                                 "Both leaves include 7 and neither produces the empty subset."),
+            trace=[f"Assume {seq} = [7] and call {helper.name}(0).",
+                   f"Line {push.lineno}: {path} becomes [7].",
+                   f"Line {recurse.lineno}: the first call saves a result containing 7.",
+                   f"Line {line}: the second call still sees 7 in {path}."])
     if not shared:
         return "backtracking", None
     line = save.lineno

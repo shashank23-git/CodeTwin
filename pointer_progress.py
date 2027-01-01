@@ -54,9 +54,49 @@ def _outward(path, left, right):
         return name
 
 
+def _skipped_pair(fn, loop):
+    """Look for a symmetry check that never compares adjacent endpoints."""
+    match loop:
+        case ast.While(test=ast.Compare(left=ast.BinOp(left=ast.Name(id=left), op=ast.Add(), right=one),
+                                        ops=[ast.Lt()], comparators=[ast.Name(id=right)]),
+                       body=[ast.If(test=ast.Compare(ops=[ast.NotEq()]) as test,
+                                    body=[ast.Return(value=ast.Constant(value=False))], orelse=[]),
+                             ast.AugAssign(target=ast.Name(id=a), op=ast.Add(), value=step),
+                             ast.AugAssign(target=ast.Name(id=b), op=ast.Sub(), value=back)], orelse=[]):
+            pass
+        case _:
+            return
+    seq = _sequence(fn, loop, left, right)
+    params = {p.arg for p in fn.args.args + fn.args.posonlyargs}
+    body = fn.body[int(ast.get_docstring(fn) is not None):]
+    if (seq not in params or "len" in params | {left, right} or left == right or (a, b) != (left, right)
+            or max(map(len, (seq, left, right))) > 40 or not _pair(test, seq, left, right)
+            or not all(_integer(n, 1) for n in (one, step, back))):
+        return
+    match body:
+        case [ast.Assign(targets=[ast.Tuple()]), ast.While(), ast.Return(value=ast.Constant(value=True))] | \
+             [ast.Assign(), ast.Assign(), ast.While(), ast.Return(value=ast.Constant(value=True))]:
+            pass
+        case _:
+            return
+    line = loop.lineno
+    return dict(
+        pattern="two_pointers", issue="may skip the innermost pair",
+        hints=["Which two positions should be compared in a two-character palindrome check?",
+               f"When {left} is 0 and {right} is 1, will line {line} enter the loop?"],
+        evidence=dict(line=line, before=f"{left} = 0, {right} = 1", after="return True",
+                      reason="With two different characters the loop never compares them. "
+                             "If symmetry is required, they should fail the check."),
+        trace=[f"Assume {seq} = 'ab'.",
+               f"Line {line}: 0 + 1 < 1 is false. The comparison is skipped.",
+               f"Line {body[-1].lineno}: the function returns True."])
+
+
 def check_pointers(fn, loop):
     if not isinstance(loop, ast.While) or loop not in fn.body:
         return
+    if isinstance(loop.test, ast.Compare) and isinstance(loop.test.left, ast.BinOp):
+        return _skipped_pair(fn, loop)
     match loop.test:
         case ast.Compare(left=ast.Name(id=left), ops=[op], comparators=[ast.Name(id=right)]):
             if isinstance(op, (ast.Gt, ast.GtE)):

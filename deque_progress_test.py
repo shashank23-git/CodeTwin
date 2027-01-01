@@ -26,6 +26,14 @@ def inspect(source):
 
 
 class DequeTests(unittest.TestCase):
+    def test_first_full_window_requires_both_values(self):
+        early = SAMPLE.replace("q[0] < i-k", "q[0] <= i-k+1")
+        late = SAMPLE.replace("q[0] < i-k", "q[0] == i-k").replace("i >= k-1", "i >= k")
+        for source, line in ((early, 5), (late, 10)):
+            self.assertEqual(inspect(source)[1]["evidence"]["line"], line)
+            self.assertIsNone(inspect(source.replace("return out", "return out[1:]")))
+            self.assertIsNone(inspect(source.split("    return out")[0]))
+
     def test_first_expired_index_in_complete_and_unfinished_scans(self):
         for source in (SAMPLE, SAMPLE.split("    return")[0], SAMPLE.split("        if i >=")[0],
                        SAMPLE.replace("if q", "while q").replace("<= x", "< x")):

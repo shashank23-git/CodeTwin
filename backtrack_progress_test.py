@@ -41,6 +41,14 @@ def inspect(text):
 
 
 class BacktrackTests(unittest.TestCase):
+    def test_missing_undo_between_sibling_branches(self):
+        source = BINARY.replace("            path.pop()\n", "").replace("append(path)", "append(path[:])")
+        finding = inspect(source)[1]
+        self.assertEqual(finding["evidence"]["line"], 10)
+        self.assertIn("second call", finding["trace"][-1])
+        self.assertIsNone(inspect(source.split("        return res")[0]))
+        self.assertIsNone(inspect(source.replace("visit(i + 1)", "visit(i + 2)", 1)))
+
     def test_shared_path(self):
         for source in (SUBSETS, BINARY, SUBSETS.split("    dfs(0)")[0], BINARY.split("        return res")[0]):
             with self.subTest(source=source):

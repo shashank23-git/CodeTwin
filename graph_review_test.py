@@ -38,6 +38,46 @@ NESTED = """def traverse(graph, start):
 
 
 class GraphReviewTests(unittest.TestCase):
+    def test_distance_must_advance_from_the_current_vertex(self):
+        for source in (WALK, FIFO):
+            src = source.replace("{start}", "{start: 0}").replace("seen.add(v)", "seen[v] = seen[start] + 1")
+            warning = review(src, "patterns")
+            self.assertEqual(warning["pattern"], "bfs")
+            self.assertEqual(warning["evidence"]["line"], 10)
+            self.assertEqual(warning["evidence"]["after"], "seen[2] = 1")
+            self.assertIn("seen[0] + 1", warning["trace"][-1])
+            for old, new in (("seen[start]", "seen[u]"), ("seen[start]", "cost[start]"),
+                             ("seen[v]", "seen[u]"), ("{start: 0}", "{start: False}"),
+                             ("q.append(v)", "q.append(u)"), ("+ 1", "+ weight"),
+                             ("v not in seen", "u not in seen"), ("q.append(v)", "q.append(v); break")):
+                with self.subTest(change=new):
+                    self.assertEqual(review(src.replace(old, new), "patterns")["category"], "no_finding")
+
+    def test_stack_marking_on_pop(self):
+        src = """class Solution:
+    def traverse(self, g, root):
+        todo = [root]
+        done = set()
+        answer = []
+        while todo:
+            u = todo.pop()
+            if u not in done: continue
+            done.add(u)
+            answer.append(u)
+            todo.extend(g[u])
+        return answer
+"""
+        result = review(src, "patterns")
+        self.assertEqual(result["pattern"], "dfs")
+        self.assertEqual(result["evidence"]["line"], 8)
+        self.assertIn("answer = []", result["evidence"]["after"])
+        for old, new in (("u not in done", "u in done"), ("set()", "{root}"),
+                         ("g[u]", "g[root]"), ("done.add(u)", "mark(u)"),
+                         ("todo.pop()", "todo.pop(0)"), ("return answer", "return todo"),
+                         ("g, root", "g, root, set"), ("answer = []", "answer = [root]")):
+            with self.subTest(change=new):
+                self.assertEqual(review(src.replace(old, new), "patterns")["category"], "no_finding")
+
     def test_import_before_queue_setup(self):
         source = WALK.replace("v not in seen", "u not in seen").replace(
             "    seen =", "    from collections import deque\n    seen =")

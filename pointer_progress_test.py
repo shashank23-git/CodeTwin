@@ -11,6 +11,22 @@ def check(source):
 
 
 class PointerTests(unittest.TestCase):
+    def test_unchecked_adjacent_pair(self):
+        source = """def symmetric(items):
+    i, j = 0, len(items) - 1
+    while i + 1 < j:
+        if items[i] != items[j]: return False
+        i += 1
+        j -= 1
+    return True"""
+        def inspect(code):
+            fn = ast.parse(code).body[0]
+            return check_pointers(fn, fn.body[1])
+        self.assertEqual(inspect(source)["evidence"]["line"], 3)
+        for old, new in (("i + 1 < j", "i < j"), ("return True", "return items[i] == items[j]"),
+                         ("items[j]", "other[j]"), ("i += 1", "i += 2")):
+            self.assertIsNone(inspect(source.replace(old, new)))
+
     def test_negative_index_wraps(self):
         result = check(""" first, last = 0, len(items)-1
  while first < last:

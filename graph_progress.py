@@ -13,7 +13,7 @@ def _frontier(expr):
 
 
 def _setup(fn, loop, pending, seen):
-    """Require a fresh queue or stack and a set seeded with the same vertex."""
+    """Require a fresh frontier and a set or distance map seeded at its root."""
     before = fn.body[:fn.body.index(loop)]
     if ast.get_docstring(fn) is not None:
         before = before[1:]
@@ -38,6 +38,10 @@ def _setup(fn, loop, pending, seen):
     if not queue:
         return
     match initial[seen]:
+        case ast.Dict(keys=[ast.Name(id=root)], values=[ast.Constant(value=zero)]):
+            if root == queue[1] and type(zero) is int and zero == 0:
+                return *queue, True
+            return
         case ast.Set(elts=[ast.Name(id=root)]):
             pass
         case ast.Call(func=ast.Name(id="set"), args=[ast.List(elts=[ast.Name(id=root)])], keywords=[]):
@@ -45,7 +49,7 @@ def _setup(fn, loop, pending, seen):
         case _:
             return
     if root == queue[1]:
-        return queue
+        return *queue, False
 
 
 def _updates(scan, node, neighbor):
@@ -66,7 +70,100 @@ def _updates(scan, node, neighbor):
                     return seen, body, True
 
 
+def _distance_scan(body, names, scan):
+    pending, dist, graph, start, node, neighbor = names
+    match body:
+        case [ast.Assign(targets=[ast.Subscript(value=ast.Name(id=dest), slice=ast.Name(id=key))],
+                         value=ast.BinOp(left=ast.Subscript(value=ast.Name(id=table), slice=ast.Name(id=base)),
+                                         op=ast.Add(), right=ast.Constant(value=step))),
+              ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=q), attr="append"),
+                                      args=[ast.Name(id=item)], keywords=[]))]:
+            if ((dest, key, table, q, item) != (dist, neighbor, dist, pending, neighbor)
+                    or type(step) is not int or step != 1 or base not in (start, node)):
+                return
+        case _:
+            return
+    if base == node:
+        return "bfs", None
+    line = body[0].lineno
+    return "bfs", dict(
+        pattern="bfs", issue="may restart the distance at every edge",
+        hints=[f"How many edges lead from 0 to 2 along 0 to 1 to 2?",
+               f"When {node} is 1, whose distance does line {line} read?"],
+        evidence=dict(line=line, before=f"{dist} = {{0: 0, 1: 1}}", after=f"{dist}[2] = 1",
+                      reason=f"If counting hops, the second edge should reach distance 2. "
+                             f"Reading {dist}[{start}] adds one to the same zero on every edge."),
+        trace=[f"Assume {graph} = {{0: [1], 1: [2], 2: []}} and {start} = 0.",
+               f"Line {line}: the first edge gives {dist}[1] = 0 + 1.",
+               f"Line {scan.lineno}: {node} = 1 and {neighbor} = 2.",
+               f"Line {line}: {dist}[2] becomes {dist}[0] + 1 = 1."])
+
+
+def _stack_scan(fn, loop):
+    """A skip-on-pop guard must let the very first vertex through."""
+    match loop:
+        case ast.While(test=ast.Name(id=pending), orelse=[], body=[
+                ast.Assign(targets=[ast.Name(id=node)], value=ast.Call(
+                    func=ast.Attribute(value=ast.Name(id=q), attr="pop"), args=[], keywords=[])),
+                ast.If(test=ast.Compare(left=ast.Name(id=key), ops=[ast.In() | ast.NotIn() as op],
+                                        comparators=[ast.Name(id=seen)]), body=[ast.Continue()], orelse=[]),
+                ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=marked), attr="add"),
+                                        args=[ast.Name(id=mark)], keywords=[])),
+                ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=order), attr="append"),
+                                        args=[ast.Name(id=item)], keywords=[])),
+                ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=dest), attr="extend"),
+                                        args=[edges], keywords=[]))]):
+            if (q, key, marked, mark, item, dest) != (pending, node, seen, node, node, pending):
+                return
+        case _:
+            return
+    match edges:
+        case ast.Call(func=ast.Name(id="reversed"), args=[adjacency], keywords=[]):
+            edges = adjacency
+    match edges:
+        case ast.Subscript(value=ast.Name(id=graph), slice=ast.Name(id=at)) if at == node:
+            pass
+        case _:
+            return
+    body = fn.body[int(ast.get_docstring(fn) is not None):]
+    if len(body) != 5 or body[3] is not loop or fn.decorator_list:
+        return
+    initial = {}
+    for stmt in body[:3]:
+        match stmt:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                initial[name] = value
+            case _:
+                return
+    match initial.get(order), initial.get(seen), initial.get(pending), body[-1]:
+        case (ast.List(elts=[]), ast.Call(func=ast.Name(id="set"), args=[], keywords=[]),
+              ast.List(elts=[ast.Name(id=start)]), ast.Return(value=ast.Name(id=result))) if result == order:
+            pass
+        case _:
+            return
+    names = (pending, seen, graph, start, node, order)
+    params = {a.arg for a in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
+    if (fn.args.vararg or fn.args.kwarg or len(set(names)) != len(names) or max(map(len, names)) > 40
+            or params.intersection(names) != {graph, start} or (params | set(names)) & {"set", "reversed"}):
+        return
+    if isinstance(op, ast.In):
+        return "dfs", None
+    line = loop.body[1].lineno
+    return "dfs", dict(
+        pattern="dfs", issue="may skip the starting vertex",
+        hints=[f"Which vertices are in {seen} before the first pop?",
+               f"On line {line}, can the starting vertex reach the step that marks it?"],
+        evidence=dict(line=line, before=f"{node} = 0, {seen} = set()", after=f"{pending} = [], {order} = []",
+                      reason="The first vertex is unseen, so continue skips both recording it and adding its neighbors."),
+        trace=[f"Assume {graph} = {{0: [1], 1: []}} and {start} = 0.",
+               f"Line {loop.body[0].lineno}: popping 0 empties {pending}.",
+               f"Line {line}: 0 is absent from {seen}, so the loop continues.",
+               f"Line {body[-1].lineno}: {order} is still empty."])
+
+
 def _traversal(fn, loop):
+    if isinstance(loop, ast.While) and len(loop.body) == 5:
+        return _stack_scan(fn, loop)
     match loop:
         case ast.While(test=ast.Name(id=pending), body=[
                 ast.Assign(targets=[ast.Name(id=node)], value=ast.Call(
@@ -84,7 +181,7 @@ def _traversal(fn, loop):
     setup = _setup(fn, loop, pending, seen)
     if not setup:
         return
-    kind, start = setup
+    kind, start, distances = setup
     names = (pending, seen, graph, start, node, neighbor)
     params = {a.arg for a in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs)}
     if (fn.args.vararg or fn.args.kwarg or len(set(names)) != len(names) or max(map(len, names)) > 40
@@ -98,6 +195,10 @@ def _traversal(fn, loop):
               and type(args[0].value) is int and args[0].value == 0)):
         pattern = "bfs"
     else:
+        return
+    if distances:
+        if pattern == "bfs" and not blocked and not loop.orelse and not fn.decorator_list:
+            return _distance_scan(body, names, scan)
         return
     # Accept either order, but no other updates or exits. A guard at removal
     # time can make a late visited update safe, so skip those loops entirely.
@@ -117,7 +218,7 @@ def _traversal(fn, loop):
     mark, mark_line = changes.get("add", (None, None))
     if not push:
         return
-    return pattern, names, scan, blocked, push, push_line, mark, mark_line
+    return pattern, _edge_finding(pattern, names, loop, scan, blocked, push, push_line, mark, mark_line)
 
 
 def frontier_approach(fn, loop):
@@ -129,9 +230,11 @@ def frontier_approach(fn, loop):
 
 def check_frontier(fn, loop):
     traversal = _traversal(fn, loop)
-    if not traversal:
-        return
-    pattern, names, scan, blocked, push, push_line, mark, mark_line = traversal
+    if traversal:
+        return traversal[1]
+
+
+def _edge_finding(pattern, names, loop, scan, blocked, push, push_line, mark, mark_line):
     pending, seen, graph, start, node, neighbor = names
     if blocked:
         if push != neighbor or mark not in (None, neighbor):
