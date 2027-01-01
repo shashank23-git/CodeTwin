@@ -77,6 +77,54 @@ async function check() {
   assert.match((await save(stack)).trajectory.summary,/breadth-first search to depth-first search/)
   const again=await save(stack.replace('walk','traverse').replace('if v not','if u not'))
   assert.match(again.message,/Earlier in this recording/)
+  // Student-style submissions. If a static review ever loads the code,
+  // the sentinel raises before any Solution method can be called.
+  const subsets='def subsets(self, nums: List[int]):\n out=[]\n path=[]\n def dfs(start):\n'+
+    '  out.append(path)\n  for i in range(start,len(nums)):\n   path.append(nums[i])\n'+
+    '   dfs(i+1)\n   path.pop()\n dfs(0)'
+  const heap='def findKthLargest(self,nums,k):\n h=[]\n for x in nums:\n  heapq.heappush(h,x)\n  if len(h)>k: h.pop()'
+  const jump='def canJump(self,nums):\n reach=0\n for i,x in enumerate(nums):\n  if i>reach: return False\n  reach=i+x'
+  const prefix='def subarraySum(self,nums,k):\n seen={0:1}\n total=0\n count=0\n for x in nums:\n  total+=x\n'
+  const write='  seen[total]=seen.get(total,0)+1'
+  const read='  count+=seen.get(total-k,0)'
+  const seeded=prefix+read+'\n'+write
+  const queue='def maxSlidingWindow(self,nums,k):\n q=deque()\n out=[]\n for i,x in enumerate(nums):\n'+
+    '  if q and q[0]<i-k: q.popleft()\n  while q and nums[q[-1]]<=x: q.pop()\n'+
+    '  q.append(i)\n  if i>=k-1: out.append(nums[q[0]])'
+  const wrap=src=>sentinel+'class Solution:\n'+src.split('\n').map(line=>' '+line).join('\n')
+  for (const [draft,fix,ret,strategy,line] of [
+    [subsets,subsets.replace('out.append(path)','out.append(path.copy())'),'out','backtracking','out.append(path)'],
+    [heap,heap.replace('h.pop()','heapq.heappop(h)'),'h[0]','heap','h.pop()'],
+    [jump,jump.replace('reach=i+x','reach=max(reach,i+x)'),'True','greedy','reach=i+x'],
+    [prefix+write+'\n'+read,seeded,'count','prefix sums',write],
+    [seeded.replace('{0:1}','{}'),seeded,'count','prefix sums',read],
+    [queue,queue.replace('q[0]<i-k','q[0]<=i-k'),'out','monotonic queue','q[0]<i-k']
+  ]) {
+    const source=wrap(draft)
+    const notice=await save(source)
+    assert.equal(notice.status,'advisory',strategy)
+    assert.equal(notice.strategy,strategy)
+    assert.ok(source.split('\n')[notice.evidence.line-1].includes(line))
+    assert.ok(notice.trace.length>=3)
+    assert.equal(new Set(notice.hints).size,2)
+    assert.ok(notice.hints.every(q=>q.endsWith('?')&&!notice.message.includes(q)))
+    const revised=await save(source.replaceAll('nums','values'))
+    assert.notEqual(revised.hints[0],notice.hints[0])
+    const cleared=await save(wrap(fix))
+    assert.equal(cleared.status,'ungraded')
+    assert.equal(cleared.strategy,strategy)
+    assert.equal(cleared.trajectory.kind,'cleared')
+    assert.deepEqual(cleared.hints,[])
+    assert.equal(cleared.evidence,undefined)
+    const completed=await raw(source+'\n  return '+ret,'patterns')
+    assert.equal(completed.category,'pattern_review')
+    assert.equal(completed.passed,undefined)
+    const corrected=await raw(wrap(fix)+'\n  return '+ret,'patterns')
+    assert.equal(corrected.category,'no_finding')
+    const repeated=await save(source.replace('def ','def other_'))
+    assert.match(repeated.message,/Earlier in this recording/)
+    assert.equal(repeated.trajectory,undefined)
+  }
   live.stop()
   assert.doesNotMatch(JSON.stringify(recorder.session),/counterexample|trajectory|Earlier in this recording/)
 

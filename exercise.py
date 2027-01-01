@@ -334,7 +334,9 @@ def _draft(tree, info, definition):
                        for stmt in definition.body)
     # A base-case return or an empty-input guard alone is not a completed
     # recurrence or window. Keep grading if the main computation returns.
-    partial = False
+    # A helper can return during backtracking, and Jump Game can return
+    # False early. Neither completes the surrounding solution.
+    partial = strategy_name in {"backtracking", "greedy", "prefix sums", "monotonic queue", "heap"}
     if strategy_name == "recursion":
         partial = any(isinstance(stmt, (ast.Expr, ast.Assign)) and
                       any(isinstance(node, ast.Call) for node in ast.walk(stmt))

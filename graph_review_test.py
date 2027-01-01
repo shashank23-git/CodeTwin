@@ -215,6 +215,8 @@ class GraphReviewTests(unittest.TestCase):
                                    "exercise-history.js", "adaptive-hints.js", "mistake-memory.js",
                                    "dfs_progress.py", "graph_progress.py", "pattern_review.py",
                                    "window_progress.py", "recursion_progress.py", "dp_series.py",
+                                   "backtrack_progress.py", "deque_progress.py", "greedy_progress.py",
+                                   "heap_progress.py", "prefix_progress.py",
                                    "list_progress.py", "list_reversal.py", "tree_progress.py"):
                         self.assertEqual(package.read(prefix + module).decode().splitlines(),
                                          (root / module).read_text(encoding="utf8").splitlines())

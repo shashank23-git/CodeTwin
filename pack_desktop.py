@@ -24,6 +24,7 @@ FILES = (
     "pair_lookup.py", "pair_loops.py",
     "recursion_progress.py", "dp_rows.py", "dp_rolling.py", "dp_series.py",
     "graph_progress.py", "dfs_progress.py",
+    "backtrack_progress.py", "deque_progress.py", "greedy_progress.py", "heap_progress.py", "prefix_progress.py",
     "tree_progress.py", "list_progress.py", "list_reversal.py",
     "demo/checkout.py",
     "demo/pricing.py", "demo/test_checkout.py", "exercises/student.py",

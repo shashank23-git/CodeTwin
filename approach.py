@@ -3,6 +3,7 @@ import ast
 
 from dp_series import series_shape
 from graph_progress import frontier_approach
+from pattern_review import functions, inspect_draft
 from recursion_progress import recursion_approach
 from search_progress import _midpoint
 from window_progress import window_approach
@@ -67,15 +68,12 @@ def _dictionary(prefix, loop):
 
 def recognize_approach(tree):
     """Report visible structure, never a correctness verdict or a guessed task."""
-    functions = []
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == "Solution":
-            functions.extend((item, True) for item in node.body if isinstance(item, ast.FunctionDef))
-        elif isinstance(node, ast.FunctionDef):
-            functions.append((node, False))
-    if len(functions) != 1:
+    candidates = list(functions(tree))
+    if len(candidates) != 1:
         return
-    fn, method = functions[0]
+    fn, method = candidates[0]
+    if draft := inspect_draft(fn, method):
+        return draft[0]
     loops = [stmt for stmt in fn.body if isinstance(stmt, (ast.While, ast.For))]
     if not loops and recursion_approach(fn, method):
         return "recursion"
