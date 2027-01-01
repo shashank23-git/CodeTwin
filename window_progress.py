@@ -35,8 +35,14 @@ def _argument(stmt, receiver, methods):
 def _increment(stmt):
     match stmt:
         case ast.AugAssign(target=ast.Name(id=name), op=ast.Add(), value=ast.Constant(value=n)):
-            if type(n) is int and n == 1:
-                return name
+            pass
+        case ast.Assign(targets=[ast.Name(id=name)], value=ast.BinOp(
+                left=ast.Name(id=old), op=ast.Add(), right=ast.Constant(value=n))) if name == old:
+            pass
+        case _:
+            return
+    if type(n) is int and n == 1:
+        return name
 
 
 def _initialized(fn, loop, seen, left, index):
@@ -79,6 +85,39 @@ def check_window(fn, loop):
     return _window(fn, loop, identify=False)
 
 
+def _position_setup(setup, best):
+    """Require one empty map and exactly two different zero counters."""
+    zeroes = []
+    table = None
+    for stmt in setup:
+        match stmt:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Dict(keys=[])) if table is None:
+                table = name
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=n)) if type(n) is int and n == 0:
+                zeroes.append(name)
+            case ast.Assign(targets=[ast.Tuple(elts=[ast.Name(id=a), ast.Name(id=b)])],
+                            value=ast.Tuple(elts=[ast.Constant(value=x), ast.Constant(value=y)])):
+                if type(x) is not int or type(y) is not int or x != 0 or y != 0:
+                    return
+                zeroes.extend((a, b))
+            case _:
+                return
+    if table and len(zeroes) == 2 and len(set(zeroes)) == 2 and best in zeroes:
+        zeroes.remove(best)
+        return table, zeroes[0]
+
+
+def _updates_max(stmt, best, candidate):
+    match stmt:
+        case ast.If(test=test, body=[assign], orelse=[]):
+            return (ast.unparse(test) in (f"{candidate} > {best}", f"{best} < {candidate}")
+                    and ast.unparse(assign) == f"{best} = {candidate}")
+        case ast.Assign():
+            return ast.unparse(stmt) in (f"{best} = max({candidate}, {best})",
+                                         f"{best} = max({best}, {candidate})")
+    return False
+
+
 def _complete_scan(fn, loop, identify):
     """Require the initialization, full update and returned maximum to agree."""
     args = fn.args
@@ -101,18 +140,21 @@ def _complete_scan(fn, loop, identify):
             return
     body = fn.body[int(ast.get_docstring(fn) is not None):]
     match body:
-        case [ast.Assign(targets=[ast.Name(id=state)], value=init), setup, scan,
-              ast.Return(value=ast.Name(id=best))] if scan is loop:
+        case [*setup, scan, ast.Return(value=ast.Name(id=best))] if scan is loop:
             pass
         case _:
             return
     if len(inputs) == 1:
+        positions = _position_setup(setup, best)
+        if not positions:
+            return
+        state, left = positions
+        locals_used.append(left)
+    else:
         match setup:
-            case ast.Assign(targets=[ast.Tuple(elts=[ast.Name(id=left), ast.Name(id=b)])],
-                            value=ast.Tuple(elts=[ast.Constant(value=x), ast.Constant(value=y)])):
-                if b != best or type(x) is not int or type(y) is not int or x != 0 or y != 0:
+            case [ast.Assign(targets=[ast.Name(id=state)], value=init), seed]:
+                if ast.unparse(init) != f"sum({seq}[:{k}])" or ast.unparse(seed) != f"{best} = {state}":
                     return
-                locals_used.append(left)
             case _:
                 return
     names = params + locals_used + [state, best]
@@ -120,16 +162,14 @@ def _complete_scan(fn, loop, identify):
             or max(map(len, names)) > 40 or set(names) & {"max", "len", "sum", "range", "enumerate"}):
         return
     if len(inputs) == 1:
-        if ast.unparse(init) != "{}":
-            return
         match loop.body:
             case [ast.If(test=test, body=[move], orelse=[]), store, update]:
                 pass
             case _:
                 return
+        widths = (f"{i} - {left} + 1", f"{i} + 1 - {left}")
         if (ast.unparse(test) != f"{item} in {state}" or ast.unparse(store) != f"{state}[{item}] = {i}"
-                or ast.unparse(update) not in (f"{best} = max({best}, {i} - {left} + 1)",
-                                               f"{best} = max({i} - {left} + 1, {best})")):
+                or not any(_updates_max(update, best, width) for width in widths)):
             return
         previous = f"{state}[{item}] + 1"
         if ast.unparse(move) in (f"{left} = max({left}, {previous})", f"{left} = max({previous}, {left})"):
@@ -151,12 +191,8 @@ def _complete_scan(fn, loop, identify):
                    f"Line {line}: at index 3, {state}['a'] is 0, moving {left} back to 1.",
                    f"Line {update.lineno}: {best} becomes 3 for 'bba'."])
 
-    if (ast.unparse(init) != f"sum({seq}[:{k}])" or ast.unparse(setup) != f"{best} = {state}"
-            or len(loop.body) != 3):
-        return
     add, remove, update = loop.body
-    if (ast.unparse(add) != f"{state} += {seq}[{i}]" or ast.unparse(update) not in
-            (f"{best} = max({state}, {best})", f"{best} = max({best}, {state})")):
+    if ast.unparse(add) != f"{state} += {seq}[{i}]" or not _updates_max(update, best, state):
         return
     outgoing = f"{state} -= {seq}[{i} - {k}]"
     if ast.unparse(remove) == outgoing:

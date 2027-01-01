@@ -23,6 +23,10 @@ class PointerTests(unittest.TestCase):
             fn = ast.parse(code).body[0]
             return check_pointers(fn, fn.body[1])
         self.assertEqual(inspect(source)["evidence"]["line"], 3)
+        explicit = source.replace("i += 1", "i = i + 1").replace("j -= 1", "j = j - 1")
+        self.assertEqual(inspect(explicit), inspect(source))
+        self.assertIsNone(inspect(explicit.replace("j = j - 1", "j = i - 1")))
+        self.assertIsNone(inspect(explicit.replace("i = i + 1", "i = i + True")))
         for old, new in (("i + 1 < j", "i < j"), ("return True", "return items[i] == items[j]"),
                          ("items[j]", "other[j]"), ("i += 1", "i += 2")):
             self.assertIsNone(inspect(source.replace(old, new)))

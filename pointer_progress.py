@@ -38,20 +38,27 @@ def _pair(expr, seq, left, right):
     return False
 
 
-def _outward(path, left, right):
-    if len(path) == 2 and isinstance(path[-1], ast.Continue):
-        path = path[:1]
-    match path:
-        case [ast.AugAssign(target=ast.Name(id=name), op=op, value=one)]:
+def _unit_step(stmt):
+    """Recognize both augmented and explicit one-step updates."""
+    match stmt:
+        case ast.AugAssign(target=ast.Name(id=name), op=op, value=one):
             pass
-        case [ast.Assign(targets=[ast.Name(id=name)],
-                         value=ast.BinOp(left=ast.Name(id=old), op=op, right=one))] if old == name:
+        case ast.Assign(targets=[ast.Name(id=name)],
+                        value=ast.BinOp(left=ast.Name(id=old), op=op, right=one)) if old == name:
             pass
         case _:
             return
-    if _integer(one, 1) and ((name == left and isinstance(op, ast.Sub))
-                            or (name == right and isinstance(op, ast.Add))):
-        return name
+    if _integer(one, 1) and isinstance(op, (ast.Add, ast.Sub)):
+        return name, type(op)
+
+
+def _outward(path, left, right):
+    if len(path) == 2 and isinstance(path[-1], ast.Continue):
+        path = path[:1]
+    if len(path) == 1:
+        step = _unit_step(path[0])
+        if step in ((left, ast.Sub), (right, ast.Add)):
+            return step[0]
 
 
 def _skipped_pair(fn, loop):
@@ -61,17 +68,16 @@ def _skipped_pair(fn, loop):
                                         ops=[ast.Lt()], comparators=[ast.Name(id=right)]),
                        body=[ast.If(test=ast.Compare(ops=[ast.NotEq()]) as test,
                                     body=[ast.Return(value=ast.Constant(value=False))], orelse=[]),
-                             ast.AugAssign(target=ast.Name(id=a), op=ast.Add(), value=step),
-                             ast.AugAssign(target=ast.Name(id=b), op=ast.Sub(), value=back)], orelse=[]):
+                             advance, retreat], orelse=[]):
             pass
         case _:
             return
     seq = _sequence(fn, loop, left, right)
     params = {p.arg for p in fn.args.args + fn.args.posonlyargs}
     body = fn.body[int(ast.get_docstring(fn) is not None):]
-    if (seq not in params or "len" in params | {left, right} or left == right or (a, b) != (left, right)
+    if (seq not in params or "len" in params | {left, right} or left == right or not _integer(one, 1)
             or max(map(len, (seq, left, right))) > 40 or not _pair(test, seq, left, right)
-            or not all(_integer(n, 1) for n in (one, step, back))):
+            or _unit_step(advance) != (left, ast.Add) or _unit_step(retreat) != (right, ast.Sub)):
         return
     match body:
         case [ast.Assign(targets=[ast.Tuple()]), ast.While(), ast.Return(value=ast.Constant(value=True))] | \

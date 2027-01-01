@@ -45,13 +45,17 @@ def _unguarded_closer(fn, loop):
     match body:
         case [ast.Assign(targets=[ast.Name(id=stack)], value=ast.List(elts=[])),
               ast.For(target=ast.Name(id=ch), iter=ast.Name(id=seq), orelse=[], body=[
-                  ast.If(test=ast.Compare(left=ast.Name(id=var), ops=[ast.Eq()],
-                                          comparators=[ast.Constant(value=opening)]),
+                  ast.If(test=ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]),
                          body=[ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=dest), attr="append"),
                                                       args=[ast.Name(id=item)], keywords=[]))],
                          orelse=[ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=src), attr="pop"),
                                                         args=[], keywords=[])) as pop])]) as scan,
               ast.Return(value=ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=answer)))]:
+            pass
+        case _:
+            return
+    match left, right:
+        case (ast.Name(id=var), ast.Constant(value=opening)) | (ast.Constant(value=opening), ast.Name(id=var)):
             pass
         case _:
             return
